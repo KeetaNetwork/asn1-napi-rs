@@ -18,7 +18,7 @@ An engineer reads this guide to find the page that holds each inbound question. 
 
 | Path | Role |
 | --- | --- |
-| Root `README.md` | Thin pointer into this tree |
+| Root `README.md` | Package landing page on npm, and pointer into this tree |
 | `docs/README.md` | This overview |
 | `docs/STANDARD.md` | Documentation contract |
 | `docs/ARCHITECTURE.md` | Load-bearing boundaries, decisions, and invariants |

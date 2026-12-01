@@ -5,146 +5,100 @@
 [lint_status]: https://github.com/KeetaNetwork/asn1-napi-rs/actions/workflows/lint.yml/badge.svg
 [lint]: https://github.com/KeetaNetwork/asn1-napi-rs/actions/workflows/lint.yml
 
-[![ci_status]][ci] [![lint_status]][lint]
+[![npm version](https://img.shields.io/npm/v/@keetanetwork/asn1-napi-rs.svg)](https://www.npmjs.com/package/@keetanetwork/asn1-napi-rs) [![ci_status]][ci] [![lint_status]][lint]
 
-# About
+Fast ASN.1 BER encoding and decoding for Node.js, written in Rust with
+[napi-rs](https://github.com/napi-rs/napi-rs). It turns JavaScript values
+(bigints, strings, buffers, dates, OIDs, sets, sequences and context tags)
+into ASN.1 BER bytes and back. Keeta Network nodes and the
+[KeetaNet SDK](https://www.npmjs.com/package/@keetanetwork/keetanet-client)
+use it to encode blocks, votes and certificates.
 
-This project utilizes [napi-rs](https://github.com/napi-rs/napi-rs) to build native Rust functionality that can be consumed in NodeJS. This library specifically addresses ASN.1 encoding and decoding for the [@keetanetwork/node](https://github.com/KeetaNetwork/node) project. It contains all critical functionality for encoding/decoding ASN.1 BER for all KeetaNet node functionality.
+## Features
 
-## Documentation
+- **Native speed**: encoding and decoding run in Rust through Node-API, more than
+  ten times faster than the JavaScript implementation in the included
+  benchmark.
+- **Plain JavaScript values in and out**: `JStoASN1` takes a value and
+  `ASN1toJS` returns one, with TypeScript types.
+- **Typed objects** for the ASN.1 types that have no JavaScript equivalent:
+  object identifiers (by name, such as `sha256`, or dotted form), sets,
+  printable, IA5 and UTF-8 strings, dates, bit strings and context tags.
+- **Big integers** as `bigint`, with `ASN1BigIntToBuffer` and
+  `ASN1IntegerToBigInt` helpers.
+- **Prebuilt binaries** for Linux x64 (glibc and musl) and macOS arm64.
 
-Contract pages live under `docs/`.
-
-- [Overview](docs/README.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Quickstart](docs/QUICKSTART.md)
-- [Documentation Standard](docs/STANDARD.md)
-
-## Install this package
+## Installation
 
 ```bash
 npm install @keetanetwork/asn1-napi-rs
 ```
 
-Note: You will need a [GitHub personal access token](https://github.com/settings/tokens) added to your `~/.npmrc` file like so:
+## Usage
 
+```ts
+import { JStoASN1, ASN1toJS } from '@keetanetwork/asn1-napi-rs';
+
+// Encode a sequence to BER bytes
+const ber = JStoASN1([
+	1n,
+	'test',
+	{ type: 'oid', oid: 'commonName' },
+	{ type: 'set', name: { type: 'oid', oid: 'commonName' }, value: 'test' }
+]).toBER();
+
+// Decode BER bytes back to JavaScript values
+const value = ASN1toJS(ber);
 ```
-//npm.pkg.github.com/:_authToken=YOUR_TOKEN
-```
 
-## Supported Environments
+`toBase64()` returns the encoding as base64 instead of bytes.
 
-|                  | node14 | node16 | node18 |
-| ---------------- | ------ | ------ | ------ |
-| Windows x64      | ✓      | ✓      | ✓      |
-| Windows x32      | ✓      | ✓      | ✓      |
-| Windows arm64    | ✓      | ✓      | ✓      |
-| macOS x64        | ✓      | ✓      | ✓      |
-| macOS arm64      | ✓      | ✓      | ✓      |
-| Linux x64 gnu    | ✓      | ✓      | ✓      |
-| Linux x64 musl   | ✓      | ✓      | ✓      |
-| Linux arm gnu    | ✓      | ✓      | ✓      |
-| Linux arm64 gnu  | ✓      | ✓      | ✓      |
-| Linux arm64 musl | ✓      | ✓      | ✓      |
-| Android arm64    | ✓      | ✓      | ✓      |
-| Android armv7    | ✓      | ✓      | ✓      |
-| FreeBSD x64      | ✓      | ✓      | ✓      |
+## Documentation
 
-## Requirements
+- [Quickstart](https://github.com/KeetaNetwork/asn1-napi-rs/blob/main/docs/QUICKSTART.md): install, build, test and a first round-trip
+- [Architecture](https://github.com/KeetaNetwork/asn1-napi-rs/blob/main/docs/ARCHITECTURE.md): how encode and decode work, and the decisions they keep
+- [Overview](https://github.com/KeetaNetwork/asn1-napi-rs/blob/main/docs/README.md) and [Documentation Standard](https://github.com/KeetaNetwork/asn1-napi-rs/blob/main/docs/STANDARD.md)
 
-- Install the latest [Rust](https://www.rust-lang.org/tools/install) (Minimum supported v1.60.0)
-- Install [Node.js@14+](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm) which fully supported `Node-API`
+## Supported platforms
 
-### Setup
+| Target | Platform |
+| --- | --- |
+| `x86_64-unknown-linux-gnu` | Linux x64 (glibc) |
+| `x86_64-unknown-linux-musl` | Linux x64 (musl, Alpine) |
+| `aarch64-apple-darwin` | macOS on Apple silicon |
 
-Once prerequisites are installed, you can setup the initial project easily using:
+The targets are listed under `napi.triples` in `package.json`.
+
+## Development
+
+Building from source needs [Rust](https://www.rust-lang.org/tools/install)
+and Node.js.
 
 ```bash
-make node_modules
+make node_modules   # install dependencies
+make                # build index.js, index.d.ts and the .node addon
+make test           # cargo test, then the Ava specs in tests/
+make do-lint        # eslint and rustfmt check
+make do-bench       # compare the Rust and TypeScript implementations
 ```
-
-### Building
-
-You can build the entire project or just the rust using the following:
-
-```bash
-make
-```
-
-### Testing
-
-All JavaScript/TypeScript tests are located in the `tests` directory within the project root. All Rust tests are located in a `test` module in the file containing the code to be tested. With [ava](https://github.com/avajs/ava), run `make test` to testing native addon.
-
-```bash
-make test
-```
-
-And you will see:
-
-```bash
-$ make test
-running [number] tests
-test asn1::test::test_asn1_into_bytes ... ok
-test asn1::test::test_asn1_into_date ... ok
-...
-
-  ✔ integer › JS number to ASN1 conversion
-  ✔ integer › ASN1 to Js number conversion from byte code
-  ✔ integer › ASN1 to Js number conversion from base64
-  ✔ integer › ASN1 to Js number conversion round trip
-  ...
-
-  [number] tests passed
-```
-
-### Benchmarking
-
-There are a few benchmarks of critical functionality available which tests the Rust implementations of functions against their TypeScript counterparts. You can run these tests using:
-
-```bash
-make do-bench
-```
-
-And you will see:
-
-```bash
-Running "Encode/Decode Block from Buffer" suite...
-Progress: 100%
-
-  Rust ASN1toJS - JStoASN1 Test Block:
-    25 048 ops/s, ±3.18%   | fastest
-
-  JavaScript ASN1toJS - JStoASN1 Test Block:
-    1 817 ops/s, ±4.89%    | slowest, 92.75% slower
-
-Finished 2 cases!
-  Fastest: Rust ASN1toJS - JStoASN1 Test Block
-  Slowest: JavaScript ASN1toJS - JStoASN1 Test Block
-...
-```
-
-## Functionality
-
-Key function exports:
-
-- JStoASN1
-- ASN1toJS
-- ASN1BigIntToBuffer
-- ASN1IntegerToBigInt
-
-## CI/CD
-
-With GitHub Actions, each commit and pull request will be built and tested automatically in [`node@14`, `node@16`, `@node18`] x [`macOS`, `Linux`, `Windows`] matrix.
 
 ### Release
 
-Releases are managed through GitHub actions. Once ready, tag a release like so using the [semantic versioning](https://semver.org) style prefixed with a "v":
+Releases are built by GitHub Actions. Tag the release with a `v`-prefixed
+[semantic version](https://semver.org) and create a GitHub release from it:
 
 ```bash
-# Creates an annotated tag
 git tag -s -a "v1.x.x" -m ":bookmark: v1.x.x"
-# Pushes tags to remote
 git push --tags
 ```
 
-Then, create a release in GitHub which will trigger the GitHub action and deploy new GitHub NPM package for the release. The rest will be done for you and you can then require the new version as usual in the project this library is used in.
+Creating the release runs the CI workflow, which publishes the package.
+
+## Related packages
+
+- [`@keetanetwork/keetanet-client`](https://www.npmjs.com/package/@keetanetwork/keetanet-client): the KeetaNet SDK for Keeta Network
+- [`@keetanetwork/anchor`](https://www.npmjs.com/package/@keetanetwork/anchor): the Keeta Network Anchor SDK
+
+## License
+
+See [LICENSE](https://github.com/KeetaNetwork/asn1-napi-rs/blob/main/LICENSE).
