@@ -67,3 +67,58 @@ test('ASN1 to Js mixed array conversion round trip', (t) => {
 		t.deepEqual(lib.JStoASN1(lib.ASN1toJS(v)).toBER(), TEST_SEQUENCES_ASN1[i])
 	})
 })
+
+test('ASN1 to Js conversion throws for any element that cannot be decoded or converted', (t) => {
+	const unknownFormat = { message: /unknown format/ }
+	const malformed = { message: /malformed/ }
+
+	/*
+	 * A SET naming a BMPString value cannot be converted, placed at each
+	 * position of a sequence and under a context tag
+	 */
+	const unconvertible = '310b300906035504031e020041'
+	const inputs: [string, { message: RegExp }][] = [
+		['300d' + unconvertible, unknownFormat],
+		['3010' + unconvertible + '020101', unknownFormat],
+		['3013020101' + unconvertible + '020101', unknownFormat],
+		['3010020101' + unconvertible, unknownFormat],
+		['3012' + unconvertible + 'a003020102', unknownFormat],
+		['300fa00d' + unconvertible, unknownFormat],
+		// Elements that cannot be converted, followed by another element
+		['30070c02c328020101', malformed],
+		['3005060002010101', malformed],
+		['300641010002010101', malformed],
+		['3006c1010002010101', malformed],
+		// Truncated elements, with definite and indefinite outer lengths
+		['30050201010405', malformed],
+		['3006020101300402', malformed],
+		['308002010104050000', malformed],
+		// A well-formed tag this crate does not support
+		['7003020101', malformed],
+	]
+
+	for (const [hex, expected] of inputs) {
+		const data = new Uint8Array(Buffer.from(hex, 'hex')).buffer
+
+		t.throws(() => lib.ASN1toJS(data), expected, hex)
+		t.throws(() => new lib.ASN1Decoder(data).intoArray(), expected, hex)
+	}
+
+	// intoArray on a value that is not a sequence
+	for (const hex of ['020101', '3103020101']) {
+		const data = new Uint8Array(Buffer.from(hex, 'hex')).buffer
+
+		t.throws(() => new lib.ASN1Decoder(data).intoArray(), malformed, hex)
+	}
+
+	/*
+	 * With two failing elements, intoArray returns the first one's error.
+	 * ASN1toJS decodes the whole tree before converting it, so it reports
+	 * the decode failure of the second element instead
+	 */
+	const twoFailures = new Uint8Array(
+		Buffer.from('3011' + unconvertible + '0c02c328', 'hex'),
+	).buffer
+	t.throws(() => new lib.ASN1Decoder(twoFailures).intoArray(), unknownFormat)
+	t.throws(() => lib.ASN1toJS(twoFailures))
+})

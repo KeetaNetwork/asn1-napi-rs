@@ -173,7 +173,9 @@ impl TryFrom<ASN1Decoder> for ASN1Data {
 				_ => bail!(ASN1NAPIError::UnknownStringFormat),
 			},
 			JsType::Buffer => ASN1Data::Bytes(value.into_bytes()?),
-			JsType::Sequence => ASN1Data::Array(Vec::<ASN1Data>::try_from(&value.into_iter())?),
+			JsType::Sequence => {
+				ASN1Data::Array(Vec::<ASN1Data>::try_from(&ASN1Iterator::try_from(value)?)?)
+			}
 			JsType::Object => ASN1Data::Object(value.into_object()?),
 			JsType::DateTime => match *value.get_tag() {
 				Tag::UTC_TIME => ASN1Data::UtcTime(DateTime::<Utc>::from(value.into_date()?)),
