@@ -81,6 +81,11 @@ test('ASN1 to Js conversion throws for any unconvertible element', (t) => {
 		'3010020101' + unconvertible,
 		'3012' + unconvertible + 'a003020102',
 		'300fa00d' + unconvertible,
+		// Elements that cannot be decoded, followed by another element
+		'30070c02c328020101',
+		'3005060002010101',
+		'300641010002010101',
+		'3006c1010002010101',
 	]
 
 	for (const hex of inputs) {

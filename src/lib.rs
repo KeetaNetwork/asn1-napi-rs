@@ -162,12 +162,12 @@ pub(crate) fn get_js_array_from_asn_iter<T: Iterator<Item = Result<ASN1Data>>>(
 	env: Env,
 	data: T,
 ) -> Result<Array> {
-	get_js_array_from_asn_data(
-		env,
-		#[allow(clippy::needless_question_mark)] // Safety check
-		data.map(|result| Ok(result?))
-			.map(|result: Result<ASN1Data>| cast_data!(result, Result::Ok)),
-	)
+	let mut arr = env.create_array(0)?;
+	for (i, data) in data.enumerate() {
+		arr.set(i as u32, get_js_unknown_from_asn1_data(env, data?)?)?;
+	}
+
+	Ok(arr)
 }
 
 /// Get an Array from an iterator of ASN1Data.
