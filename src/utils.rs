@@ -276,46 +276,197 @@ pub(crate) fn get_string_kind_from_tag(tag: Tag) -> &'static str {
 /// The "rasn" library authors forgot to include a way to get the header
 /// length for a tag, so we must re-implement ASN.1 BER parsing here.
 pub(crate) fn header_length(data: &[u8]) -> Result<usize, &'static str> {
-	let mut pos = 0;
 	if data.is_empty() {
 		return Err("data too short for tag");
 	}
 
-	// Parse the tag field.
-	// The first byte contains the tag class, primitive/constructed bit, and tag number.
-	let first_tag_byte = data[0];
-	pos += 1;
+	match read_ber_header(data, 0) {
+		Some(header) => Ok(header.content_start),
+		None => Err("data too short for header"),
+	}
+}
 
-	// If the tag number is 31 (0x1F), then the tag is encoded in multiple bytes.
-	if first_tag_byte & 0x1F == 0x1F {
-		// Continue reading bytes until a byte with the high bit clear is found.
-		while pos < data.len() {
-			let tag_byte = data[pos];
+/// One BER header.
+struct BerHeader {
+	/// Whether the element is a constructed universal string: BIT STRING,
+	/// OCTET STRING, UTF8String or a tag number from 18 to 30 (the restricted
+	/// strings and the time types), in the short or the long tag form. rasn
+	/// decodes the parts of these as described for `check_nesting_depth`.
+	constructed_universal_string: bool,
+	constructed: bool,
+	/// Offset of the first content byte.
+	content_start: usize,
+	/// `None` for indefinite length.
+	content_length: Option<usize>,
+}
+
+/// Read one BER header at `pos`. Returns `None` when the header cannot be
+/// read.
+fn read_ber_header(data: &[u8], pos: usize) -> Option<BerHeader> {
+	let first = *data.get(pos)?;
+	let constructed = first & 0x20 != 0;
+	let mut pos = pos + 1;
+
+	// `None` when the long form does not fit in a `u32`, which rasn rejects
+	let mut tag_number = Some(u32::from(first & 0x1F));
+	if first & 0x1F == 0x1F {
+		tag_number = Some(0);
+		loop {
+			let tag_byte = *data.get(pos)?;
 			pos += 1;
+			tag_number = tag_number
+				.and_then(|number| number.checked_mul(0x80))
+				.and_then(|number| number.checked_add(u32::from(tag_byte & 0x7F)));
 			if tag_byte & 0x80 == 0 {
 				break;
 			}
 		}
 	}
 
-	// Ensure there's at least one byte for the length field.
-	if pos >= data.len() {
-		return Err("data too short for length field");
-	}
-
-	// Parse the length field.
-	let length_byte = data[pos];
+	let length_byte = *data.get(pos)?;
 	pos += 1;
-	if length_byte & 0x80 != 0 {
-		// Long form: the low 7 bits tell us how many subsequent bytes represent the length.
-		let num_len_bytes = (length_byte & 0x7F) as usize;
-		if pos + num_len_bytes > data.len() {
-			return Err("data too short for long form length bytes");
-		}
-		pos += num_len_bytes;
-	}
 
-	Ok(pos)
+	let content_length = match length_byte {
+		0x00..=0x7F => Some(length_byte as usize),
+		0x80 if constructed => None,
+		0x80 => return None,
+		_ => {
+			let mut length: usize = 0;
+			for _ in 0..(length_byte & 0x7F) {
+				length = length
+					.checked_mul(0x100)?
+					.checked_add(*data.get(pos)? as usize)?;
+				pos += 1;
+			}
+			Some(length)
+		}
+	};
+
+	Some(BerHeader {
+		constructed_universal_string: constructed
+			&& first & 0xC0 == 0
+			&& matches!(tag_number, Some(3 | 4 | 12 | 18..=30)),
+		constructed,
+		content_start: pos,
+		content_length,
+	})
+}
+
+/// One open constructed element during the walk in `check_nesting_depth`.
+struct OpenElement {
+	/// End offset, `None` for indefinite length.
+	end: Option<usize>,
+	/// Depth counted before this element opened.
+	depth_at_open: usize,
+	/// Whether each constructed child adds a level for the children after it.
+	counts_siblings: bool,
+}
+
+/// Reject BER data that would make decoding recurse deeper than `max_depth`.
+///
+/// Decoding recurses once per nesting level. rasn also recurses once per
+/// constructed child of an indefinite-length element or of a constructed
+/// string, because it parses a definite-length constructed child there
+/// together with the siblings after it instead of with its own contents. So
+/// in those elements each definite-length constructed child adds one level
+/// for the children after it, until the parent ends. An indefinite-length
+/// child adds nothing after its end-of-contents marker, since rasn returns
+/// from it there. The subtree of each child still counts from its own depth,
+/// so the depths of sibling subtrees do not add up. The walk runs over the
+/// headers of the first element without recursion, before anything is
+/// decoded.
+///
+/// Only depth is rejected here. When a header cannot be read, the walk skips
+/// to the end of the innermost definite-length element that holds it, which is
+/// where the decoder gives up on that element too, and leaves the error to the
+/// decoder.
+pub(crate) fn check_nesting_depth(data: &[u8], max_depth: usize) -> Result<()> {
+	let mut open: Vec<OpenElement> = Vec::new();
+	// Depth counted toward the limit.
+	let mut depth: usize = 0;
+	let mut pos = 0;
+
+	// Close the innermost open element.
+	let close = |open: &mut Vec<OpenElement>, depth: &mut usize| {
+		if let Some(element) = open.pop() {
+			let parent_counts_siblings = open.last().is_some_and(|parent| parent.counts_siblings);
+			*depth = element.depth_at_open;
+			if element.end.is_some() && parent_counts_siblings {
+				*depth += 1;
+			}
+		}
+	};
+
+	loop {
+		while let Some(&OpenElement { end: Some(end), .. }) = open.last() {
+			if pos < end {
+				break;
+			}
+			close(&mut open, &mut depth);
+		}
+
+		if open.is_empty() && pos > 0 {
+			return Ok(());
+		}
+
+		if open.last().is_some_and(|element| element.end.is_none())
+			&& data.get(pos..pos + 2) == Some(&[0, 0])
+		{
+			close(&mut open, &mut depth);
+			pos += 2;
+			continue;
+		}
+
+		let limit = open
+			.iter()
+			.rev()
+			.find_map(|element| element.end)
+			.unwrap_or(data.len());
+		let header = read_ber_header(data, pos).and_then(|header| {
+			let end = match header.content_length {
+				Some(length) => Some(header.content_start.checked_add(length)?),
+				None => None,
+			};
+
+			if pos >= limit || end.unwrap_or(header.content_start) > limit {
+				return None;
+			}
+
+			Some((
+				header.constructed,
+				header.constructed_universal_string,
+				header.content_start,
+				end,
+			))
+		});
+
+		match header {
+			Some((true, string, start, end)) => {
+				open.push(OpenElement {
+					end,
+					depth_at_open: depth,
+					counts_siblings: end.is_none() || string,
+				});
+				depth += 1;
+				if depth > max_depth {
+					bail!(ASN1NAPIError::NestingTooDeep);
+				}
+				pos = start;
+			}
+			Some((false, _, _, Some(end))) => pos = end,
+			_ => loop {
+				match open.last() {
+					None => return Ok(()),
+					Some(OpenElement { end: None, .. }) => close(&mut open, &mut depth),
+					Some(&OpenElement { end: Some(end), .. }) => {
+						close(&mut open, &mut depth);
+						pos = end;
+						break;
+					}
+				}
+			},
+		}
+	}
 }
 
 #[cfg(test)]
@@ -326,6 +477,7 @@ mod test {
 
 	use crate::utils::get_utf16_from_string;
 
+	use super::check_nesting_depth;
 	use super::get_oid_elements_from_string;
 	use super::get_string_from_oid_elements;
 	use super::get_utc_date_time_from_asn1_milli;
@@ -432,5 +584,214 @@ mod test {
 		}
 
 		Ok(())
+	}
+
+	/// Wrap an INTEGER in `depth` definite-length SEQUENCEs.
+	fn nested_sequences(depth: usize) -> Vec<u8> {
+		let mut data = vec![0x02, 0x01, 0x01];
+		for _ in 0..depth {
+			let length = data.len();
+			let mut wrapped = vec![0x30];
+			if length < 0x80 {
+				wrapped.push(length as u8);
+			} else {
+				let bytes: Vec<u8> = length
+					.to_be_bytes()
+					.into_iter()
+					.skip_while(|byte| *byte == 0)
+					.collect();
+				wrapped.push(0x80 | bytes.len() as u8);
+				wrapped.extend(bytes);
+			}
+			wrapped.extend(data);
+			data = wrapped;
+		}
+		data
+	}
+
+	/// Assert that the nesting check failed with `NestingTooDeep`.
+	fn assert_too_deep(result: Result<()>) {
+		let error = result.expect_err("expected the nesting check to reject the input");
+		assert!(
+			matches!(
+				error.downcast_ref::<crate::ASN1NAPIError>(),
+				Some(crate::ASN1NAPIError::NestingTooDeep)
+			),
+			"expected NestingTooDeep, got {error}"
+		);
+	}
+
+	/// An indefinite-length element with tag `tag` holding `count` empty
+	/// SEQUENCEs side by side.
+	fn indefinite_with_siblings(tag: u8, count: usize) -> Vec<u8> {
+		let mut data = vec![tag, 0x80];
+		data.extend([0x30, 0x00].repeat(count));
+		data.extend([0x00, 0x00]);
+		data
+	}
+
+	/// `content` inside a definite-length SEQUENCE.
+	fn definite_sequence(content: &[u8]) -> Vec<u8> {
+		definite_element(0x30, content)
+	}
+
+	/// `content` inside a definite-length element with tag `tag`.
+	fn definite_element(tag: u8, content: &[u8]) -> Vec<u8> {
+		let mut data = vec![tag, 0x84];
+		data.extend((content.len() as u32).to_be_bytes());
+		data.extend(content);
+		data
+	}
+
+	/// Wrap an INTEGER in `depth` indefinite-length SEQUENCEs.
+	fn nested_indefinite_sequences(depth: usize) -> Vec<u8> {
+		let mut data = vec![0x30, 0x80].repeat(depth);
+		data.extend([0x02, 0x01, 0x01]);
+		data.extend([0x00, 0x00].repeat(depth));
+		data
+	}
+
+	#[test]
+	fn test_check_nesting_depth_at_limit() {
+		assert!(check_nesting_depth(&nested_sequences(8), 8).is_ok());
+		assert!(check_nesting_depth(&nested_indefinite_sequences(8), 8).is_ok());
+		assert!(check_nesting_depth(&[0x02, 0x01, 0x01], 0).is_ok());
+	}
+
+	#[test]
+	fn test_check_nesting_depth_over_limit() {
+		assert_too_deep(check_nesting_depth(&nested_sequences(9), 8));
+		assert_too_deep(check_nesting_depth(&nested_indefinite_sequences(9), 8));
+		assert_too_deep(check_nesting_depth(&nested_sequences(100_000), 128));
+	}
+
+	#[test]
+	fn test_check_nesting_depth_counts_depth_not_width() {
+		// Many siblings at one level are not nesting
+		let mut content = Vec::new();
+		for _ in 0..1000 {
+			content.extend(nested_sequences(4));
+		}
+		let mut data = vec![0x30, 0x82, (content.len() >> 8) as u8, content.len() as u8];
+		data.extend(content);
+		assert!(check_nesting_depth(&data, 5).is_ok());
+		assert_too_deep(check_nesting_depth(&data, 4));
+	}
+
+	#[test]
+	fn test_check_nesting_depth_ignores_trailing_data() {
+		let mut data = vec![0x02, 0x01, 0x01];
+		data.extend(nested_sequences(10));
+		assert!(check_nesting_depth(&data, 2).is_ok());
+	}
+
+	#[test]
+	fn test_check_nesting_depth_leaves_malformed_data_to_decoder() {
+		assert!(check_nesting_depth(&[], 8).is_ok());
+		assert!(check_nesting_depth(&[0x30], 8).is_ok());
+		assert!(check_nesting_depth(&[0x30, 0x05, 0x02], 8).is_ok());
+		assert!(check_nesting_depth(&[0x30, 0x89, 1, 2, 3, 4, 5, 6, 7, 8, 9], 8).is_ok());
+	}
+
+	#[test]
+	fn test_check_nesting_depth_after_malformed_sibling() {
+		// A malformed element ends the walk of its definite-length parent, but
+		// a deep sibling of that parent is still checked
+		let deep = nested_sequences(20);
+		let broken = vec![0x30, 0x03, 0x04, 0x7F, 0x00];
+		let mut content = broken;
+		content.extend(&deep);
+		let mut data = vec![0x30, 0x82, (content.len() >> 8) as u8, content.len() as u8];
+		data.extend(content);
+		assert_too_deep(check_nesting_depth(&data, 10));
+	}
+
+	#[test]
+	fn test_check_nesting_depth_with_default_limit() {
+		for depth in [
+			nested_sequences(1),
+			nested_sequences(127),
+			nested_indefinite_sequences(128),
+		] {
+			assert!(check_nesting_depth(&depth, crate::constants::ASN1_MAX_NESTING_DEPTH).is_ok());
+		}
+		assert_too_deep(check_nesting_depth(
+			&nested_sequences(129),
+			crate::constants::ASN1_MAX_NESTING_DEPTH,
+		));
+	}
+
+	#[test]
+	fn test_check_nesting_depth_counts_constructed_siblings_under_indefinite_length() {
+		// rasn recurses once per constructed sibling under an open
+		// indefinite-length element, so siblings there count as depth
+		assert!(check_nesting_depth(&indefinite_with_siblings(0x21, 7), 8).is_ok());
+		assert_too_deep(check_nesting_depth(&indefinite_with_siblings(0x21, 8), 8));
+		assert_too_deep(check_nesting_depth(
+			&indefinite_with_siblings(0x21, 200_000),
+			128,
+		));
+		assert_too_deep(check_nesting_depth(
+			&definite_sequence(&indefinite_with_siblings(0x30, 200_000)),
+			128,
+		));
+
+		// The count returns to the depth before the element after its
+		// end-of-contents marker, so siblings of indefinite elements are not
+		// counted together
+		let mut content = Vec::new();
+		for _ in 0..1000 {
+			content.extend(indefinite_with_siblings(0x30, 3));
+		}
+		let data = definite_sequence(&content);
+		assert!(check_nesting_depth(&data, 5).is_ok());
+		assert_too_deep(check_nesting_depth(&data, 4));
+	}
+
+	#[test]
+	fn test_check_nesting_depth_counts_constructed_siblings_in_constructed_strings() {
+		// rasn also recurses once per constructed part of a constructed
+		// string, whether the string has definite or indefinite length
+		for tag in [0x23, 0x24, 0x2C, 0x33, 0x37, 0x3E] {
+			let parts = [0x24, 0x00].repeat(7);
+			assert!(check_nesting_depth(&definite_element(tag, &parts), 8).is_ok());
+			let parts = [0x24, 0x00].repeat(8);
+			assert_too_deep(check_nesting_depth(&definite_element(tag, &parts), 8));
+		}
+		for tag in [0x23, 0x24] {
+			let parts = [0x24, 0x00].repeat(60_000);
+			assert_too_deep(check_nesting_depth(&definite_element(tag, &parts), 128));
+		}
+
+		// rasn also reads a tag number below 31 in the long form
+		let mut data = vec![0x3F, 0x04, 0x84];
+		let parts = [0x3F, 0x04, 0x00].repeat(60_000);
+		data.extend((parts.len() as u32).to_be_bytes());
+		data.extend(&parts);
+		assert_too_deep(check_nesting_depth(&data, 128));
+		let mut data = vec![0x3F, 0x80, 0x04, 0x84];
+		let parts = [0x24, 0x00].repeat(60_000);
+		data.extend((parts.len() as u32).to_be_bytes());
+		data.extend(&parts);
+		assert_too_deep(check_nesting_depth(&data, 128));
+
+		// Other definite-length constructed elements do not count siblings
+		let parts = [0x30, 0x00].repeat(60_000);
+		assert!(check_nesting_depth(&definite_element(0x30, &parts), 2).is_ok());
+		assert!(check_nesting_depth(&definite_element(0x3F, &[0x1F, 0x00]), 2).is_ok());
+	}
+
+	#[test]
+	fn test_check_nesting_depth_does_not_add_up_sibling_subtrees() {
+		// Each SEQUENCE chain under the indefinite-length element counts from
+		// its own depth, plus one per chain before it
+		let mut data = vec![0x30, 0x80];
+		for _ in 0..3 {
+			data.extend(nested_sequences(60));
+		}
+		data.extend([0x00, 0x00]);
+		assert!(check_nesting_depth(&data, 63).is_ok());
+		assert_too_deep(check_nesting_depth(&data, 62));
+		assert!(check_nesting_depth(&data, crate::constants::ASN1_MAX_NESTING_DEPTH).is_ok());
 	}
 }
