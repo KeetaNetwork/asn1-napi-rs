@@ -20,3 +20,9 @@ pub(crate) const ASN1_DATE_TIME_GENERAL_FORMAT_WITH_MS: &str = "%Y%m%d%H%M%S%.3f
 pub(crate) const ASN1_DATE_TIME_UTC_FORMAT: &str = "%y%m%d%H%M%SZ";
 /// ASN1 null data.
 pub(crate) const ASN1_NULL: &[u8] = &[0x05, 0x00];
+/// Deepest recursion that the decode entries accept, counted by
+/// `check_nesting_depth`: one per nesting level, plus one per definite-length
+/// constructed child before it in an indefinite-length element or a
+/// constructed string. Real certificates, blocks
+/// and vote staples are DER and nest fewer than 20 levels.
+pub(crate) const ASN1_MAX_NESTING_DEPTH: usize = 128;
