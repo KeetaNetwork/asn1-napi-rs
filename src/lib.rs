@@ -157,7 +157,9 @@ pub(crate) fn get_js_obj_from_asn_data<T: Iterator<Item = ASN1Data>>(
 	Ok(get_js_array_from_asn_data(env, data)?.coerce_to_object()?)
 }
 
-/// Get an Array from an iterator of ASN1Data.
+/// Get an Array from an iterator of decoded ASN1Data.
+/// Stops at the first element that cannot be decoded or converted and
+/// returns its error, since the input may be untrusted and must never panic.
 pub(crate) fn get_js_array_from_asn_iter<T: Iterator<Item = Result<ASN1Data>>>(
 	env: Env,
 	data: T,
@@ -171,18 +173,11 @@ pub(crate) fn get_js_array_from_asn_iter<T: Iterator<Item = Result<ASN1Data>>>(
 }
 
 /// Get an Array from an iterator of ASN1Data.
-/// Stops at the first element that cannot be converted and returns its
-/// error, since the input may be untrusted and must never panic.
 pub(crate) fn get_js_array_from_asn_data<T: Iterator<Item = ASN1Data>>(
 	env: Env,
 	data: T,
 ) -> Result<Array> {
-	let mut arr = env.create_array(0)?;
-	for (i, data) in data.enumerate() {
-		arr.set(i as u32, get_js_unknown_from_asn1_data(env, data)?)?;
-	}
-
-	Ok(arr)
+	get_js_array_from_asn_iter(env, data.map(Ok))
 }
 
 /// Get a JsBigInt from a BigInt.

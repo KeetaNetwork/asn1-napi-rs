@@ -295,7 +295,7 @@ impl ASN1Decoder {
 	/// Convert a Sequence to an Array.
 	#[napi(ts_return_type = "any[]")]
 	pub fn into_array(&self, env: Env) -> Result<Array> {
-		get_js_array_from_asn_iter(env, self.clone().into_iter())
+		get_js_array_from_asn_iter(env, ASN1Iterator::try_from(self.clone())?)
 	}
 }
 
@@ -312,13 +312,13 @@ impl Iterator for ASN1Iterator {
 	}
 }
 
-impl IntoIterator for ASN1Decoder {
-	type Item = Result<ASN1Data>;
+impl TryFrom<ASN1Decoder> for ASN1Iterator {
+	type Error = Error;
 
-	type IntoIter = ASN1Iterator;
-
-	fn into_iter(self) -> Self::IntoIter {
-		ASN1Iterator::from(self.decode::<Vec<Any>>().unwrap_or_default())
+	/// Fails when the sequence or set cannot be decoded, for example when an
+	/// element is truncated, rather than iterating over no elements.
+	fn try_from(value: ASN1Decoder) -> Result<Self, Self::Error> {
+		Ok(Self::from(value.decode::<Vec<Any>>()?))
 	}
 }
 
@@ -688,8 +688,7 @@ mod test {
 	#[test]
 	fn test_asn1_into_sequence() {
 		fn sum_sequence(data: Vec<u8>) -> Result<i64, Box<dyn std::error::Error>> {
-			Ok(ASN1Decoder::new(data)
-				.into_iter()
+			Ok(ASN1Iterator::try_from(ASN1Decoder::new(data))?
 				.map(|result| cast_data!(result, Result::Ok))
 				.map(|data| cast_data!(data, ASN1Data::Integer))
 				.sum())
@@ -744,9 +743,12 @@ mod test {
 
 		assert_eq!(js_type, JsType::Sequence);
 
-		obj.into_iter().enumerate().for_each(|(i, data)| {
-			assert_eq!(data.unwrap(), block[i]);
-		});
+		ASN1Iterator::try_from(obj)
+			.expect("sequence")
+			.enumerate()
+			.for_each(|(i, data)| {
+				assert_eq!(data.unwrap(), block[i]);
+			});
 	}
 
 	#[test]
@@ -757,9 +759,12 @@ mod test {
 
 		assert_eq!(js_type, JsType::Sequence);
 
-		obj.into_iter().enumerate().for_each(|(i, data)| {
-			assert_eq!(data.unwrap(), vote[i]);
-		});
+		ASN1Iterator::try_from(obj)
+			.expect("sequence")
+			.enumerate()
+			.for_each(|(i, data)| {
+				assert_eq!(data.unwrap(), vote[i]);
+			});
 	}
 
 	#[test]
@@ -774,7 +779,7 @@ mod test {
 		let test_algo = test.pop_front().unwrap();
 		let test_sig = test.pop_front().unwrap();
 
-		let mut cert = obj.into_iter();
+		let mut cert = ASN1Iterator::try_from(obj).expect("sequence");
 		let tbs = cert.next().unwrap().unwrap();
 		let algo = cert.next().unwrap().unwrap();
 		let sig = cert.next().unwrap().unwrap();
