@@ -67,3 +67,26 @@ test('ASN1 to Js mixed array conversion round trip', (t) => {
 		t.deepEqual(lib.JStoASN1(lib.ASN1toJS(v)).toBER(), TEST_SEQUENCES_ASN1[i])
 	})
 })
+
+test('ASN1 to Js conversion throws for any unconvertible element', (t) => {
+	/*
+	 * A SET naming a BMPString value cannot be converted, placed at each
+	 * position of a sequence and under a context tag
+	 */
+	const unconvertible = '310b300906035504031e020041'
+	const inputs = [
+		'300d' + unconvertible,
+		'3010' + unconvertible + '020101',
+		'3013020101' + unconvertible + '020101',
+		'3010020101' + unconvertible,
+		'3012' + unconvertible + 'a003020102',
+		'300fa00d' + unconvertible,
+	]
+
+	for (const hex of inputs) {
+		const data = new Uint8Array(Buffer.from(hex, 'hex')).buffer
+
+		t.throws(() => lib.ASN1toJS(data), undefined, hex)
+		t.throws(() => new lib.ASN1Decoder(data).intoArray(), undefined, hex)
+	}
+})
