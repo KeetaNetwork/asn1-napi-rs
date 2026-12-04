@@ -84,3 +84,41 @@ test('rejects many constructed elements side by side under an indefinite-length 
     message: 'The provided ASN1 data is nested too deeply',
   })
 })
+
+test('rejects many constructed parts side by side in a constructed string', (t) => {
+  /*
+   * The decoder also recurses once per constructed part of a constructed
+   * string, so each of these counts as 60,000 levels
+   */
+  const parts = Buffer.from('2400'.repeat(60_000), 'hex')
+  const header = Buffer.alloc(6)
+  header[1] = 0x84
+  header.writeUInt32BE(parts.length, 2)
+  const expected = { message: 'The provided ASN1 data is nested too deeply' }
+
+  const octetString = Buffer.concat([header, parts])
+  octetString[0] = 0x24
+  t.throws(() => lib.ASN1Decoder.fromBuffer(octetString).intoBuffer(), expected)
+
+  const bitString = Buffer.concat([header, parts])
+  bitString[0] = 0x23
+  t.throws(() => lib.ASN1Decoder.fromBuffer(bitString).intoBitString(), expected)
+})
+
+test('decodes deep siblings under an indefinite-length element', (t) => {
+  /* Three 60-level chains side by side count about 63 levels, not 180 */
+  const data = Buffer.concat([
+    Buffer.from([0x30, 0x80]),
+    nestedSequences(60),
+    nestedSequences(60),
+    nestedSequences(60),
+    Buffer.from([0x00, 0x00]),
+  ])
+
+  const decoded = lib.ASN1toJS(data)
+  t.true(Array.isArray(decoded))
+  t.is((decoded as unknown[]).length, 3)
+  for (const chain of decoded as unknown[]) {
+    t.is(unwrap(chain, 60), 1n)
+  }
+})
