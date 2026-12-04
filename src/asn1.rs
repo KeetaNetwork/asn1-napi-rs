@@ -796,4 +796,30 @@ mod test {
 
 		assert_eq!(encoder.to_base64().unwrap(), TEST_BLOCK);
 	}
+
+	#[test]
+	fn test_asn1_decoder_rejects_constructed_siblings_under_indefinite_length() {
+		// Each of these would make rasn recurse once per sibling and overflow
+		// the native stack if it reached the decoder
+		let mut siblings = vec![0x21, 0x80];
+		siblings.extend([0x30, 0x00].repeat(200_000));
+		siblings.extend([0x00, 0x00]);
+
+		let mut inner = vec![0x30, 0x80];
+		inner.extend([0x30, 0x00].repeat(200_000));
+		inner.extend([0x00, 0x00]);
+		let mut wrapped = vec![0x30, 0x84];
+		wrapped.extend((inner.len() as u32).to_be_bytes());
+		wrapped.extend(inner);
+
+		for data in [siblings, wrapped] {
+			let error = ASN1Decoder::try_from(data.as_slice())
+				.err()
+				.expect("expected a rejection");
+			assert!(matches!(
+				error.downcast_ref::<ASN1NAPIError>(),
+				Some(ASN1NAPIError::NestingTooDeep)
+			));
+		}
+	}
 }

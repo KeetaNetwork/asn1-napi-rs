@@ -21,6 +21,11 @@ function nestedSequences(depth: number): Buffer {
   return data
 }
 
+/* An ArrayBuffer holding a copy of `data` */
+function arrayBufferOf(data: Buffer): ArrayBuffer {
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
+}
+
 function unwrap(value: unknown, depth: number): unknown {
   for (let i = 0; i < depth; i++) {
     if (!Array.isArray(value)) {
@@ -36,6 +41,8 @@ test('decodes data nested up to the limit', (t) => {
 
   t.is(unwrap(lib.ASN1toJS(data), 128), 1n)
   t.is(unwrap(lib.ASN1toJS(data.toString('base64')), 128), 1n)
+  t.is(unwrap(lib.ASN1toJS([...data]), 128), 1n)
+  t.is(unwrap(lib.ASN1toJS(arrayBufferOf(data)), 128), 1n)
   t.is(unwrap(new lib.ASN1Decoder(data).intoArray(), 128), 1n)
 })
 
@@ -46,6 +53,8 @@ test('rejects data nested past the limit', (t) => {
   t.throws(() => lib.ASN1toJS(data), expected)
   t.throws(() => lib.ASN1toJS(data.toString('base64')), expected)
   t.throws(() => lib.ASN1toJS(data.toString('hex')), expected)
+  t.throws(() => lib.ASN1toJS([...data]), expected)
+  t.throws(() => lib.ASN1toJS(arrayBufferOf(data)), expected)
   t.throws(() => new lib.ASN1Decoder(data), expected)
   t.throws(() => lib.ASN1Decoder.fromBuffer(data), expected)
   t.throws(() => lib.ASN1Decoder.fromBase64(data.toString('base64')), expected)
@@ -54,6 +63,22 @@ test('rejects data nested past the limit', (t) => {
 
 test('rejects very deeply nested data', (t) => {
   const data = nestedSequences(100_000)
+
+  t.throws(() => lib.ASN1toJS(data), {
+    message: 'The provided ASN1 data is nested too deeply',
+  })
+})
+
+test('rejects many constructed elements side by side under an indefinite-length element', (t) => {
+  /*
+   * The decoder recurses once per constructed sibling here, so this counts
+   * as 200,000 levels even though the tree is two levels deep
+   */
+  const data = Buffer.concat([
+    Buffer.from([0x21, 0x80]),
+    Buffer.from('3000'.repeat(200_000), 'hex'),
+    Buffer.from([0x00, 0x00]),
+  ])
 
   t.throws(() => lib.ASN1toJS(data), {
     message: 'The provided ASN1 data is nested too deeply',

@@ -276,52 +276,28 @@ pub(crate) fn get_string_kind_from_tag(tag: Tag) -> &'static str {
 /// The "rasn" library authors forgot to include a way to get the header
 /// length for a tag, so we must re-implement ASN.1 BER parsing here.
 pub(crate) fn header_length(data: &[u8]) -> Result<usize, &'static str> {
-	let mut pos = 0;
 	if data.is_empty() {
 		return Err("data too short for tag");
 	}
 
-	// Parse the tag field.
-	// The first byte contains the tag class, primitive/constructed bit, and tag number.
-	let first_tag_byte = data[0];
-	pos += 1;
-
-	// If the tag number is 31 (0x1F), then the tag is encoded in multiple bytes.
-	if first_tag_byte & 0x1F == 0x1F {
-		// Continue reading bytes until a byte with the high bit clear is found.
-		while pos < data.len() {
-			let tag_byte = data[pos];
-			pos += 1;
-			if tag_byte & 0x80 == 0 {
-				break;
-			}
-		}
+	match read_ber_header(data, 0) {
+		Some(header) => Ok(header.content_start),
+		None => Err("data too short for header"),
 	}
-
-	// Ensure there's at least one byte for the length field.
-	if pos >= data.len() {
-		return Err("data too short for length field");
-	}
-
-	// Parse the length field.
-	let length_byte = data[pos];
-	pos += 1;
-	if length_byte & 0x80 != 0 {
-		// Long form: the low 7 bits tell us how many subsequent bytes represent the length.
-		let num_len_bytes = (length_byte & 0x7F) as usize;
-		if pos + num_len_bytes > data.len() {
-			return Err("data too short for long form length bytes");
-		}
-		pos += num_len_bytes;
-	}
-
-	Ok(pos)
 }
 
-/// Read one BER header at `pos`. Returns whether the element is constructed,
-/// where its content starts, and its content length (`None` for indefinite
-/// length). Returns `None` when the header cannot be read.
-fn read_ber_header(data: &[u8], pos: usize) -> Option<(bool, usize, Option<usize>)> {
+/// One BER header.
+struct BerHeader {
+	constructed: bool,
+	/// Offset of the first content byte.
+	content_start: usize,
+	/// `None` for indefinite length.
+	content_length: Option<usize>,
+}
+
+/// Read one BER header at `pos`. Returns `None` when the header cannot be
+/// read.
+fn read_ber_header(data: &[u8], pos: usize) -> Option<BerHeader> {
 	let first = *data.get(pos)?;
 	let constructed = first & 0x20 != 0;
 	let mut pos = pos + 1;
@@ -339,7 +315,7 @@ fn read_ber_header(data: &[u8], pos: usize) -> Option<(bool, usize, Option<usize
 	let length_byte = *data.get(pos)?;
 	pos += 1;
 
-	let length = match length_byte {
+	let content_length = match length_byte {
 		0x00..=0x7F => Some(length_byte as usize),
 		0x80 if constructed => None,
 		0x80 => return None,
@@ -355,30 +331,57 @@ fn read_ber_header(data: &[u8], pos: usize) -> Option<(bool, usize, Option<usize
 		}
 	};
 
-	Some((constructed, pos, length))
+	Some(BerHeader {
+		constructed,
+		content_start: pos,
+		content_length,
+	})
 }
 
-/// Reject BER data whose constructed elements nest deeper than `max_depth`.
+/// Reject BER data that would make decoding recurse deeper than `max_depth`.
 ///
-/// Decoding recurses once per nesting level, so this bounds the native stack
-/// that one input can use. It walks the headers of the first element without
-/// recursion before anything is decoded.
+/// Decoding recurses once per nesting level. Under an indefinite-length
+/// element it also recurses once per constructed element that follows, since
+/// rasn parses each constructed child of such an element together with the
+/// siblings after it. So inside an indefinite-length element every constructed
+/// header counts toward the limit until that element's end-of-contents marker,
+/// even after its definite-length children end. The walk runs over the
+/// headers of the first element without recursion, before anything is
+/// decoded.
 ///
-/// Only nesting is rejected here. When a header cannot be read, the walk skips
+/// Only depth is rejected here. When a header cannot be read, the walk skips
 /// to the end of the innermost definite-length element that holds it, which is
 /// where the decoder gives up on that element too, and leaves the error to the
 /// decoder.
 pub(crate) fn check_nesting_depth(data: &[u8], max_depth: usize) -> Result<()> {
 	// End offset of each open constructed element, `None` for indefinite length.
 	let mut open: Vec<Option<usize>> = Vec::new();
+	// Depth counted toward the limit.
+	let mut depth: usize = 0;
+	// For each open indefinite-length element, the depth before it opened.
+	let mut indefinite_bases: Vec<usize> = Vec::new();
 	let mut pos = 0;
+
+	// Close the innermost open element.
+	let close =
+		|open: &mut Vec<Option<usize>>, depth: &mut usize, indefinite_bases: &mut Vec<usize>| {
+			match open.pop() {
+				Some(None) => {
+					*depth = indefinite_bases.pop().unwrap_or(0);
+				}
+				Some(Some(_)) if indefinite_bases.is_empty() => {
+					*depth = depth.saturating_sub(1);
+				}
+				_ => {}
+			}
+		};
 
 	loop {
 		while let Some(&Some(end)) = open.last() {
 			if pos < end {
 				break;
 			}
-			open.pop();
+			close(&mut open, &mut depth, &mut indefinite_bases);
 		}
 
 		if open.is_empty() && pos > 0 {
@@ -386,39 +389,44 @@ pub(crate) fn check_nesting_depth(data: &[u8], max_depth: usize) -> Result<()> {
 		}
 
 		if open.last() == Some(&None) && data.get(pos..pos + 2) == Some(&[0, 0]) {
-			open.pop();
+			close(&mut open, &mut depth, &mut indefinite_bases);
 			pos += 2;
 			continue;
 		}
 
 		let limit = open.iter().rev().find_map(|end| *end).unwrap_or(data.len());
-		let header = read_ber_header(data, pos).and_then(|(constructed, start, length)| {
-			let end = match length {
-				Some(length) => Some(start.checked_add(length)?),
+		let header = read_ber_header(data, pos).and_then(|header| {
+			let end = match header.content_length {
+				Some(length) => Some(header.content_start.checked_add(length)?),
 				None => None,
 			};
 
-			if pos >= limit || end.unwrap_or(start) > limit {
+			if pos >= limit || end.unwrap_or(header.content_start) > limit {
 				return None;
 			}
 
-			Some((constructed, start, end))
+			Some((header.constructed, header.content_start, end))
 		});
 
 		match header {
 			Some((true, start, end)) => {
+				if end.is_none() {
+					indefinite_bases.push(depth);
+				}
 				open.push(end);
-				if open.len() > max_depth {
+				depth += 1;
+				if depth > max_depth {
 					bail!(ASN1NAPIError::NestingTooDeep);
 				}
 				pos = start;
 			}
 			Some((false, _, Some(end))) => pos = end,
 			_ => loop {
-				match open.pop() {
+				match open.last() {
 					None => return Ok(()),
-					Some(None) => continue,
-					Some(Some(end)) => {
+					Some(None) => close(&mut open, &mut depth, &mut indefinite_bases),
+					Some(&Some(end)) => {
+						close(&mut open, &mut depth, &mut indefinite_bases);
 						pos = end;
 						break;
 					}
@@ -569,6 +577,34 @@ mod test {
 	}
 
 	/// Wrap an INTEGER in `depth` indefinite-length SEQUENCEs.
+	fn assert_too_deep(result: Result<()>) {
+		let error = result.expect_err("expected the nesting check to reject the input");
+		assert!(
+			matches!(
+				error.downcast_ref::<crate::ASN1NAPIError>(),
+				Some(crate::ASN1NAPIError::NestingTooDeep)
+			),
+			"expected NestingTooDeep, got {error}"
+		);
+	}
+
+	/// An indefinite-length element with tag `tag` holding `count` empty
+	/// SEQUENCEs side by side.
+	fn indefinite_with_siblings(tag: u8, count: usize) -> Vec<u8> {
+		let mut data = vec![tag, 0x80];
+		data.extend([0x30, 0x00].repeat(count));
+		data.extend([0x00, 0x00]);
+		data
+	}
+
+	/// `content` inside a definite-length SEQUENCE.
+	fn definite_sequence(content: &[u8]) -> Vec<u8> {
+		let mut data = vec![0x30, 0x84];
+		data.extend((content.len() as u32).to_be_bytes());
+		data.extend(content);
+		data
+	}
+
 	fn nested_indefinite_sequences(depth: usize) -> Vec<u8> {
 		let mut data = vec![0x30, 0x80].repeat(depth);
 		data.extend([0x02, 0x01, 0x01]);
@@ -585,9 +621,9 @@ mod test {
 
 	#[test]
 	fn test_check_nesting_depth_over_limit() {
-		assert!(check_nesting_depth(&nested_sequences(9), 8).is_err());
-		assert!(check_nesting_depth(&nested_indefinite_sequences(9), 8).is_err());
-		assert!(check_nesting_depth(&nested_sequences(100_000), 128).is_err());
+		assert_too_deep(check_nesting_depth(&nested_sequences(9), 8));
+		assert_too_deep(check_nesting_depth(&nested_indefinite_sequences(9), 8));
+		assert_too_deep(check_nesting_depth(&nested_sequences(100_000), 128));
 	}
 
 	#[test]
@@ -600,7 +636,7 @@ mod test {
 		let mut data = vec![0x30, 0x82, (content.len() >> 8) as u8, content.len() as u8];
 		data.extend(content);
 		assert!(check_nesting_depth(&data, 5).is_ok());
-		assert!(check_nesting_depth(&data, 4).is_err());
+		assert_too_deep(check_nesting_depth(&data, 4));
 	}
 
 	#[test]
@@ -628,7 +664,7 @@ mod test {
 		content.extend(&deep);
 		let mut data = vec![0x30, 0x82, (content.len() >> 8) as u8, content.len() as u8];
 		data.extend(content);
-		assert!(check_nesting_depth(&data, 10).is_err());
+		assert_too_deep(check_nesting_depth(&data, 10));
 	}
 
 	#[test]
@@ -640,10 +676,36 @@ mod test {
 		] {
 			assert!(check_nesting_depth(&depth, crate::constants::ASN1_MAX_NESTING_DEPTH).is_ok());
 		}
-		assert!(check_nesting_depth(
+		assert_too_deep(check_nesting_depth(
 			&nested_sequences(129),
-			crate::constants::ASN1_MAX_NESTING_DEPTH
-		)
-		.is_err());
+			crate::constants::ASN1_MAX_NESTING_DEPTH,
+		));
+	}
+
+	#[test]
+	fn test_check_nesting_depth_counts_constructed_siblings_under_indefinite_length() {
+		// rasn recurses once per constructed sibling under an open
+		// indefinite-length element, so siblings there count as depth
+		assert!(check_nesting_depth(&indefinite_with_siblings(0x21, 7), 8).is_ok());
+		assert_too_deep(check_nesting_depth(&indefinite_with_siblings(0x21, 8), 8));
+		assert_too_deep(check_nesting_depth(
+			&indefinite_with_siblings(0x21, 200_000),
+			128,
+		));
+		assert_too_deep(check_nesting_depth(
+			&definite_sequence(&indefinite_with_siblings(0x30, 200_000)),
+			128,
+		));
+
+		// The count returns to the depth before the element after its
+		// end-of-contents marker, so siblings of indefinite elements are not
+		// counted together
+		let mut content = Vec::new();
+		for _ in 0..1000 {
+			content.extend(indefinite_with_siblings(0x30, 3));
+		}
+		let data = definite_sequence(&content);
+		assert!(check_nesting_depth(&data, 5).is_ok());
+		assert_too_deep(check_nesting_depth(&data, 4));
 	}
 }
