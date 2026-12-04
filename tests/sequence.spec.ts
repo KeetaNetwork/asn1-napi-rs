@@ -93,6 +93,8 @@ test('ASN1 to Js conversion throws for any element that cannot be decoded or con
 		['30050201010405', malformed],
 		['3006020101300402', malformed],
 		['308002010104050000', malformed],
+		// A well-formed tag this crate does not support
+		['7003020101', malformed],
 	]
 
 	for (const [hex, expected] of inputs) {
@@ -100,6 +102,13 @@ test('ASN1 to Js conversion throws for any element that cannot be decoded or con
 
 		t.throws(() => lib.ASN1toJS(data), expected, hex)
 		t.throws(() => new lib.ASN1Decoder(data).intoArray(), expected, hex)
+	}
+
+	// intoArray on a value that is not a sequence
+	for (const hex of ['020101', '3103020101']) {
+		const data = new Uint8Array(Buffer.from(hex, 'hex')).buffer
+
+		t.throws(() => new lib.ASN1Decoder(data).intoArray(), malformed, hex)
 	}
 
 	/*
