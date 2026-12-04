@@ -3,12 +3,26 @@
 	"version": "1.2.4",
 	"homepage": "https://github.com/KeetaNetwork/asn1-napi-rs#readme",
 	"author": "Tanveer Wahid <twahid@keeta.com>",
-	"description": "KeetaNetwork ASN.1 TypeScript-Rust NAPI library",
+	"description": "Fast ASN.1 BER encoder and decoder for Node.js, written in Rust with napi-rs. Used by Keeta Network.",
+	"keywords": [
+		"asn1",
+		"asn.1",
+		"ber",
+		"encoder",
+		"decoder",
+		"napi",
+		"napi-rs",
+		"rust",
+		"native",
+		"x509",
+		"keeta",
+		"keeta-network"
+	],
 	"main": "index.js",
 	"types": "index.d.ts",
 	"repository": {
 		"type": "git",
-		"url": "git+ssh://git@github.com/KeetaNetwork/asn1-napi-rs.git"
+		"url": "git+https://github.com/KeetaNetwork/asn1-napi-rs.git"
 	},
 	"license": "SEE LICENSE IN LICENSE",
 	"files": [
