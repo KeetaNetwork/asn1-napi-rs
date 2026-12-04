@@ -288,6 +288,11 @@ pub(crate) fn header_length(data: &[u8]) -> Result<usize, &'static str> {
 
 /// One BER header.
 struct BerHeader {
+	/// Whether the element is a constructed universal string: BIT STRING,
+	/// OCTET STRING, UTF8String or a tag number from 18 to 30 (the restricted
+	/// strings and the time types), in the short or the long tag form. rasn
+	/// decodes the parts of these as described for `check_nesting_depth`.
+	constructed_universal_string: bool,
 	constructed: bool,
 	/// Offset of the first content byte.
 	content_start: usize,
@@ -302,10 +307,16 @@ fn read_ber_header(data: &[u8], pos: usize) -> Option<BerHeader> {
 	let constructed = first & 0x20 != 0;
 	let mut pos = pos + 1;
 
+	// `None` when the long form does not fit in a `u32`, which rasn rejects
+	let mut tag_number = Some(u32::from(first & 0x1F));
 	if first & 0x1F == 0x1F {
+		tag_number = Some(0);
 		loop {
 			let tag_byte = *data.get(pos)?;
 			pos += 1;
+			tag_number = tag_number
+				.and_then(|number| number.checked_mul(0x80))
+				.and_then(|number| number.checked_add(u32::from(tag_byte & 0x7F)));
 			if tag_byte & 0x80 == 0 {
 				break;
 			}
@@ -332,18 +343,13 @@ fn read_ber_header(data: &[u8], pos: usize) -> Option<BerHeader> {
 	};
 
 	Some(BerHeader {
+		constructed_universal_string: constructed
+			&& first & 0xC0 == 0
+			&& matches!(tag_number, Some(3 | 4 | 12 | 18..=30)),
 		constructed,
 		content_start: pos,
 		content_length,
 	})
-}
-
-/// Whether `first`, the first byte of a header, starts a constructed universal
-/// string element: BIT STRING, OCTET STRING, UTF8String or a tag from 18 to 30
-/// (the restricted strings and the time types). rasn decodes the parts of these
-/// as described for `check_nesting_depth`.
-fn is_constructed_universal_string(first: u8) -> bool {
-	first & 0xE0 == 0x20 && matches!(first & 0x1F, 3 | 4 | 12 | 18..=30)
 }
 
 /// One open constructed element during the walk in `check_nesting_depth`.
@@ -426,15 +432,20 @@ pub(crate) fn check_nesting_depth(data: &[u8], max_depth: usize) -> Result<()> {
 				return None;
 			}
 
-			Some((header.constructed, header.content_start, end))
+			Some((
+				header.constructed,
+				header.constructed_universal_string,
+				header.content_start,
+				end,
+			))
 		});
 
 		match header {
-			Some((true, start, end)) => {
+			Some((true, string, start, end)) => {
 				open.push(OpenElement {
 					end,
 					depth_at_open: depth,
-					counts_siblings: end.is_none() || is_constructed_universal_string(data[pos]),
+					counts_siblings: end.is_none() || string,
 				});
 				depth += 1;
 				if depth > max_depth {
@@ -442,7 +453,7 @@ pub(crate) fn check_nesting_depth(data: &[u8], max_depth: usize) -> Result<()> {
 				}
 				pos = start;
 			}
-			Some((false, _, Some(end))) => pos = end,
+			Some((false, _, _, Some(end))) => pos = end,
 			_ => loop {
 				match open.last() {
 					None => return Ok(()),
@@ -751,6 +762,18 @@ mod test {
 			let parts = [0x24, 0x00].repeat(60_000);
 			assert_too_deep(check_nesting_depth(&definite_element(tag, &parts), 128));
 		}
+
+		// rasn also reads a tag number below 31 in the long form
+		let mut data = vec![0x3F, 0x04, 0x84];
+		let parts = [0x3F, 0x04, 0x00].repeat(60_000);
+		data.extend((parts.len() as u32).to_be_bytes());
+		data.extend(&parts);
+		assert_too_deep(check_nesting_depth(&data, 128));
+		let mut data = vec![0x3F, 0x80, 0x04, 0x84];
+		let parts = [0x24, 0x00].repeat(60_000);
+		data.extend((parts.len() as u32).to_be_bytes());
+		data.extend(&parts);
+		assert_too_deep(check_nesting_depth(&data, 128));
 
 		// Other definite-length constructed elements do not count siblings
 		let parts = [0x30, 0x00].repeat(60_000);

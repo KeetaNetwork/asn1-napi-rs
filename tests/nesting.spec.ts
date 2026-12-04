@@ -103,6 +103,13 @@ test('rejects many constructed parts side by side in a constructed string', (t) 
   const bitString = Buffer.concat([header, parts])
   bitString[0] = 0x23
   t.throws(() => lib.ASN1Decoder.fromBuffer(bitString).intoBitString(), expected)
+
+  /* The same OCTET STRING with every tag in the long form */
+  const longParts = Buffer.from('3f0400'.repeat(60_000), 'hex')
+  const longHeader = Buffer.from([0x3f, 0x04, 0x84, 0, 0, 0, 0])
+  longHeader.writeUInt32BE(longParts.length, 3)
+  const longForm = Buffer.concat([longHeader, longParts])
+  t.throws(() => lib.ASN1Decoder.fromBuffer(longForm).intoBuffer(), expected)
 })
 
 test('decodes deep siblings under an indefinite-length element', (t) => {
