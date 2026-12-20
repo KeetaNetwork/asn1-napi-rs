@@ -57,7 +57,7 @@ jobs:
             build: |
               set -xe
               mkdir .nodejs
-              curl -sL -o .nodejs/nodejs.tar.gz "https://nodejs.org/dist/v18.20.8/node-v18.20.8-linux-x64.tar.xz"
+              curl -sL -o .nodejs/nodejs.tar.gz "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz"
               ( cd .nodejs && tar -xf nodejs.tar.gz && mv */* . )
               rm -f .nodejs/nodejs.tar.gz
               PATH="${PATH}:$(pwd -P)/.nodejs/bin"
@@ -145,7 +145,7 @@ jobs:
             build: |
               set -xe
               mkdir .nodejs
-              curl -sL -o .nodejs/nodejs.tar.gz "https://nodejs.org/dist/v18.20.8/node-v18.20.8-linux-arm64.tar.xz"
+              curl -sL -o .nodejs/nodejs.tar.gz "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz"
               ( cd .nodejs && tar -xf nodejs.tar.gz && mv */* . )
               rm -f .nodejs/nodejs.tar.gz
               PATH="${PATH}:$(pwd -P)/.nodejs/bin"
@@ -203,7 +203,7 @@ jobs:
               rustup target add armv7-linux-androideabi
               make all NAPI_LOCAL_BUILD_ARGS='--target armv7-linux-androideabi'
               ${ANDROID_NDK_LATEST_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip *.node
-    name: Build - ${{ matrix.settings.target }} - node@18
+    name: Build - ${{ matrix.settings.target }} - node@24
     runs-on: ${{ matrix.settings.host }}
     steps:
       - name: Checkout
@@ -212,7 +212,7 @@ jobs:
         if: matrix.settings.docker != true && matrix.settings.qemu != true
         uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 24
           check-latest: true
           cache: npm
           architecture: ${{ matrix.settings.nodejsArch }}
@@ -273,7 +273,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["18","20"]
+        node: ["20","22","24"]
         settings:
           - target: x86_64-apple-darwin
             host: macos-latest
@@ -409,7 +409,7 @@ jobs:
         if: matrix.settings.docker != true && matrix.settings.qemu != true
         uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 24
           check-latest: true
           cache: npm
           architecture: ${{ matrix.settings.nodejsArch }}

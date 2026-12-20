@@ -143,7 +143,7 @@ pub fn js_to_asn1(
 #[napi(strict, js_name = "ASN1toJS", ts_return_type = "ASN1AnyJS")]
 pub fn asn1_to_js(
 	env: Env,
-	#[napi(ts_arg_type = "ArrayBuffer")] data: JsUnknown,
+	#[napi(ts_arg_type = "ArrayBuffer | Buffer | number[] | string | null")] data: JsUnknown,
 ) -> Result<JsUnknown> {
 	let asn1 = match data.get_type()? {
 		ValueType::String => {

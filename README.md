@@ -79,8 +79,8 @@ and Node.js.
 ```bash
 make node_modules   # install dependencies
 make                # build index.js, index.d.ts and the .node addon
-make test           # cargo test, then the Ava specs in tests/
-make do-lint        # eslint and rustfmt check
+make test           # cargo test, then the Vitest tests in tests/
+make do-lint        # ESLint and rustfmt check
 make do-bench       # compare the Rust and TypeScript implementations
 ```
 

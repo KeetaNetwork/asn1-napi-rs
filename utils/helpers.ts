@@ -38,7 +38,7 @@ interface ASN1Struct extends ASN1Object {
 }
 
 type ASN1AnyJS =
-	| any[]
+	| ASN1AnyJS[]
 	| bigint
 	| number
 	| Date
@@ -106,99 +106,110 @@ export function BigIntToBuffer(value: bigint): Buffer {
 	 * Convert to a buffer
 	 */
 	const valueBuffer = Buffer.from(valueStr, 'hex')
-	return valueBuffer
+	return(valueBuffer);
 }
 
-function isASN1OID(input: any): input is ASN1OID {
-	if (typeof input !== 'object') {
-		return false
+function isRecord(input: unknown): input is { [key: string]: unknown } {
+	return(typeof input === 'object' && input !== null);
+}
+
+/** The bytes of a view as an ArrayBuffer of their own */
+function toArrayBuffer(view: Uint8Array): ArrayBuffer {
+	const copy = new Uint8Array(view.byteLength);
+	copy.set(view);
+	return(copy.buffer);
+}
+
+function isASN1OID(input: unknown): input is ASN1OID {
+	if (!isRecord(input)) {
+		return(false);
 	}
 
 	if (input.type !== 'oid') {
-		return false
+		return(false);
 	}
 
 	if (typeof input.oid !== 'string') {
-		return false
+		return(false);
 	}
 
-	return true
+	return(true);
 }
 
-function isASN1Set(input: any): input is ASN1Set {
-	if (typeof input !== 'object') {
-		return false
+function isASN1Set(input: unknown): input is ASN1Set {
+	if (!isRecord(input)) {
+		return(false);
 	}
 
 	if (input.type !== 'set') {
-		return false
+		return(false);
 	}
 
 	if (!isASN1OID(input.name)) {
-		return false
+		return(false);
 	}
 
 	if (typeof input.value !== 'string') {
-		return false
+		return(false);
 	}
 
-	return true
+	return(true);
 }
 
-function isASN1ContextTag(input: any): input is ASN1ContextTag {
-	if (typeof input !== 'object') {
-		return false
+function isASN1ContextTag(input: unknown): input is ASN1ContextTag {
+	if (!isRecord(input)) {
+		return(false);
 	}
 
 	if (input.type !== 'context') {
-		return false
+		return(false);
 	}
 
 	if (typeof input.value !== 'number') {
-		return false
+		return(false);
 	}
 
 	if (input.contains === undefined) {
-		return false
+		return(false);
 	}
 
-	return true
+	return(true);
 }
 
-function isASN1BitString(input: any): input is ASN1BitString {
-	if (typeof input !== 'object') {
-		return false
+function isASN1BitString(input: unknown): input is ASN1BitString {
+	if (!isRecord(input)) {
+		return(false);
 	}
 
 	if (input.type !== 'bitstring') {
-		return false
+		return(false);
 	}
 
 	if (!(input.value instanceof Buffer)) {
-		return false
+		return(false);
 	}
 
-	return true
+	return(true);
 }
 
-function isASN1Struct(input: any): input is ASN1Struct {
-	if (typeof input !== 'object' || input === null) {
-		return false
+function isASN1Struct(input: unknown): input is ASN1Struct {
+	if (!isRecord(input)) {
+		return(false);
 	}
 
 	if (input.type !== 'struct') {
-		return false
+		return(false);
 	}
 
 	if (!Array.isArray(input.fieldNames)) {
-		return false
+		return(false);
 	}
 
 	if (typeof input.contains !== 'object' || input.contains === null) {
-		return false
+		return(false);
 	}
 
-	return true
+	return(true);
 }
 
 const oidMapDB: { [k: string]: string } = {
@@ -214,7 +225,7 @@ const oidMapDB: { [k: string]: string } = {
 	member: '2.5.4.31',
 	commonName: '2.5.4.3',
 	hash: '1.3.6.1.4.1.8301.3.2.2.1.1',
-	hashData: '2.16.840.1.101.3.3.1.3',
+	hashData: '2.16.840.1.101.3.3.1.3'
 }
 
 /**
@@ -227,13 +238,13 @@ function nameToOID(name: string): string {
 		 * If the name looks like an OID, just return it
 		 */
 		if (name.includes('.')) {
-			return name
+			return(name);
 		}
 
-		throw new Error(`Unable to lookup OID for ${name}`)
+		throw(new Error(`Unable to lookup OID for ${name}`));
 	}
 
-	return oid
+	return(oid);
 }
 
 /**
@@ -248,68 +259,68 @@ function oidToName(oid: string | asn1js.ObjectIdentifier): string {
 		const checkOID = oidMapDB[checkName]
 
 		if (checkOID === oid) {
-			return checkName
+			return(checkName);
 		}
 	}
 
-	return oid
+	return(oid);
 }
 
 /* XXX:TODO: This does not correctly deal with negative values */
 function jsIntegerToBigInt(value: asn1js.Integer): bigint {
 	const valueStr = value.toString().split(':')[1].trim()
 
-	return BigInt(valueStr)
+	return(BigInt(valueStr));
 }
 
 export function JStoASN1(input: ASN1AnyJS): ASN1AnyASN {
-	if (Array.isArray(input) || input instanceof Array) {
+	if (input instanceof Array) {
 		const container = new asn1js.Sequence()
-		container.valueBlock.value = input.map(function (item) {
-			return JStoASN1(item)
+		container.valueBlock.value = input.map(function(item: ASN1AnyJS) {
+			return(JStoASN1(item));
 		})
-		return container
-	} else if (typeof input === 'bigint' || input instanceof BigInt) {
-		const valueHex = BigIntToBuffer(input as bigint)
+		return(container);
+	} else if (typeof input === 'bigint') {
+		const valueHex = BigIntToBuffer(input)
 
-		return new asn1js.Integer({ valueHex })
+		return(new asn1js.Integer({ valueHex }));
 	} else if (typeof input === 'number') {
-		return new asn1js.Integer({ value: input })
+		return(new asn1js.Integer({ value: input }));
 	} else if (input instanceof Date) {
-		return new asn1js.GeneralizedTime({ valueDate: input })
+		return(new asn1js.GeneralizedTime({ valueDate: input }));
 	} else if (input === null) {
-		return new asn1js.Null()
+		return(new asn1js.Null());
 	} else if (input instanceof Buffer) {
-		return new asn1js.OctetString({ isHexOnly: true, valueHex: input })
+		return(new asn1js.OctetString({ isHexOnly: true, valueHex: input }));
 	} else if (isASN1BitString(input)) {
 		const retval = new asn1js.BitString()
 
 		retval.valueBlock.isHexOnly = true
-		retval.valueBlock.valueHex = input.value
+		retval.valueBlock.valueHexView = new Uint8Array(input.value)
 
-		return retval
+		return(retval);
 	} else if (isASN1OID(input)) {
 		const oid = nameToOID(input.oid)
 
-		return new asn1js.ObjectIdentifier({ value: oid })
+		return(new asn1js.ObjectIdentifier({ value: oid }));
 	} else if (isASN1Set(input)) {
 		const setContainer = new asn1js.Set()
 		const sequenceContainer = new asn1js.Sequence()
 		sequenceContainer.valueBlock.value.push(JStoASN1(input.name))
 		sequenceContainer.valueBlock.value.push(JStoASN1(input.value))
 		setContainer.valueBlock.value.push(sequenceContainer)
-		return setContainer
+		return(setContainer);
 	} else if (isASN1ContextTag(input)) {
 		const constructedObject = new asn1js.Constructed()
 		constructedObject.idBlock.tagClass = 3 /* Context Specific */
 		constructedObject.idBlock.tagNumber = input.value
 		constructedObject.valueBlock.value.push(JStoASN1(input.contains))
-		return constructedObject
+		return(constructedObject);
 	} else if (isASN1Struct(input)) {
 		// Structs are encoded as sequences
 		const structContainer = new asn1js.Sequence()
 		if (input.fieldNames === undefined) {
-			throw new Error('internal error: ASN1Struct is missing fieldNames')
+			throw(new Error('internal error: ASN1Struct is missing fieldNames'));
 		}
 
 		for (const fieldName of input.fieldNames) {
@@ -321,18 +332,18 @@ export function JStoASN1(input: ASN1AnyJS): ASN1AnyASN {
 
 			structContainer.valueBlock.value.push(JStoASN1(fieldValue))
 		}
-		return structContainer
+		return(structContainer);
 	} else if (typeof input === 'string') {
-		return new asn1js.PrintableString({ value: input })
+		return(new asn1js.PrintableString({ value: input }));
 	} else if (typeof input === 'boolean') {
 		const retval = new asn1js.Boolean({ value: input })
 
-		return retval
+		return(retval);
 	}
 
-	throw new Error(
-		`Unsupported JavaScript type ${typeof input} ${JSON.stringify(input)}`,
-	)
+	throw(new Error(
+		`Unsupported JavaScript type ${typeof input} ${JSON.stringify(input)}`
+	));
 }
 
 export function ASN1toJS(input: ArrayBuffer): ASN1AnyJS {
@@ -342,83 +353,83 @@ export function ASN1toJS(input: ArrayBuffer): ASN1AnyJS {
 	const data = asn1js.fromBER(input).result
 
 	if (data.error) {
-		throw new Error(data.error)
+		throw(new Error(data.error));
 	}
 
 	if (data instanceof asn1js.Sequence) {
 		const retval = []
 		for (const part of data.valueBlock.value) {
-			retval.push(ASN1toJS(part.valueBeforeDecode))
+			retval.push(ASN1toJS(toArrayBuffer(part.valueBeforeDecodeView)))
 		}
 
-		return retval
+		return(retval);
 	} else if (data instanceof asn1js.Set) {
 		const sequences = data.valueBlock.value
 		if (sequences.length !== 1) {
-			throw new Error(
-				'internal error: We only know how to handle sets with 1 sequence',
-			)
+			throw(new Error(
+				'internal error: We only know how to handle sets with 1 sequence'
+			));
 		}
 
 		const sequence = sequences[0]
 		if (!(sequence instanceof asn1js.Sequence)) {
-			throw new Error('internal error: Set must contain 1 sequence')
+			throw(new Error('internal error: Set must contain 1 sequence'));
 		}
 
 		const sequenceData = sequence.valueBlock.value
 		if (sequenceData.length !== 2) {
-			throw new Error('internal error: Set->Sequence must contain 2 values')
+			throw(new Error('internal error: Set->Sequence must contain 2 values'));
 		}
 
-		const name = ASN1toJS(sequenceData[0].valueBeforeDecode)
-		const value = ASN1toJS(sequenceData[1].valueBeforeDecode)
+		const name = ASN1toJS(toArrayBuffer(sequenceData[0].valueBeforeDecodeView))
+		const value = ASN1toJS(toArrayBuffer(sequenceData[1].valueBeforeDecodeView))
 
 		if (!isASN1OID(name)) {
-			throw new Error(
-				`internal error: Set->Sequence->Name must be an OID, got ${name}`,
-			)
+			throw(new Error(
+				`internal error: Set->Sequence->Name must be an OID, got ${typeof name}`
+			));
 		}
 
 		if (typeof value !== 'string') {
-			throw new Error(
-				`internal error: Set->Sequence->Value must be a string, got ${value}`,
-			)
+			throw(new Error(
+				`internal error: Set->Sequence->Value must be a string, got ${typeof value}`
+			));
 		}
 
 		const retval: ASN1Set = {
 			type: 'set',
 			name: name,
-			value: value,
+			value: value
 		}
 
-		return retval
+		return(retval);
 	} else if (data instanceof asn1js.Integer) {
-		return jsIntegerToBigInt(data)
+		return(jsIntegerToBigInt(data));
 	} else if (
 		data instanceof asn1js.GeneralizedTime ||
 		data instanceof asn1js.UTCTime
 	) {
-		return data.toDate()
+		return(data.toDate());
 	} else if (data instanceof asn1js.Null) {
-		return null
+		return(null);
 	} else if (data instanceof asn1js.OctetString) {
-		return Buffer.from(data.valueBlock.valueHex)
+		return(Buffer.from(data.valueBlock.valueHexView));
 	} else if (data instanceof asn1js.BitString) {
 		const retval: ASN1BitString = {
 			type: 'bitstring',
-			value: Buffer.from(data.valueBlock.valueHex),
+			value: Buffer.from(data.valueBlock.valueHexView)
 		}
 
-		return retval
+		return(retval);
 	} else if (data instanceof asn1js.ObjectIdentifier) {
 		const retval: ASN1OID = {
 			type: 'oid',
-			oid: oidToName(data),
+			oid: oidToName(data)
 		}
 
-		return retval
+		return(retval);
 	} else if (data instanceof asn1js.Boolean) {
-		return data.valueBlock.value
+		return(data.valueBlock.value);
 	} else if (
 		data instanceof asn1js.PrintableString ||
 		data instanceof asn1js.BmpString ||
@@ -427,22 +438,22 @@ export function ASN1toJS(input: ArrayBuffer): ASN1AnyJS {
 		data instanceof asn1js.GeneralString ||
 		data instanceof asn1js.GraphicString
 	) {
-		return data.valueBlock.value
+		return(data.valueBlock.value);
 	} else if (data instanceof asn1js.Constructed) {
 		if (data.idBlock.tagClass === 3 /* Context-Specific */) {
 			if (data.valueBlock.value.length !== 1) {
-				throw new Error(
-					'internal error: Constructed values may only contain 1 value',
-				)
+				throw(new Error(
+					'internal error: Constructed values may only contain 1 value'
+				));
 			}
 
 			const retval: ASN1ContextTag = {
 				type: 'context',
 				value: data.idBlock.tagNumber,
-				contains: ASN1toJS(data.valueBlock.value[0].valueBeforeDecode),
+				contains: ASN1toJS(toArrayBuffer(data.valueBlock.value[0].valueBeforeDecodeView))
 			}
 
-			return retval
+			return(retval);
 		}
 	}
 
@@ -454,16 +465,16 @@ export function ASN1toJS(input: ArrayBuffer): ASN1AnyJS {
 	let stringRep
 	try {
 		stringRep = JSON.stringify(data)
-	} catch (_ignored_stringify_error) {
+	} catch {
 		try {
-			// eslint-disable-next-line @typescript-eslint/no-base-to-string
+
 			stringRep = data.toString()
-		} catch (_ignored_toString_error) {
+		} catch {
 			/* Ignored error */
 		}
 	}
 
-	throw new Error(
-		`Unsupported ASN.1 type ${typeof data} ${typeName} ${stringRep}`,
-	)
+	throw(new Error(
+		`Unsupported ASN.1 type ${typeof data} ${typeName} ${stringRep}`
+	));
 }

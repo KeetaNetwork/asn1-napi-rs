@@ -11,17 +11,17 @@ const outputFile = path.resolve(path.join(__dirname, '..', '.github', 'workflows
 /**
  * NodeJS Versions to test against
  */
-const nodeJSVersions = ['18', '20'];
+const nodeJSVersions = ['20', '22', '24'];
 
 /**
  * NodeJS Version to build against
  */
-const nodeJSVersion = '18.20.8';
+const nodeJSVersion = '24.24.0';
 
 /**
  * NodeJS Version to Build against
  */
-const mainNodeJSVersion = nodeJSVersions[0];
+const mainNodeJSVersion = '24';
 
 /**
  * Command to run tests
