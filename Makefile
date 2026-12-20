@@ -68,7 +68,7 @@ do-bench: node_modules index.js index.d.ts asn1-napi-rs.node
 	npm run tsx -- benchmark/bench.ts
 
 # Create an npm package
-do-npm-publish: node_modules
+do-npm-publish:
 	npm publish
 
 # Remove generated files

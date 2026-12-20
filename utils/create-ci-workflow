@@ -939,6 +939,8 @@ output.push(
 	/* Setup NPM for Publishing to a GitHub Package Registry */
 	'      - name: Configure NPM Publish',
 	...emitMultiLineScript(4, 'run', [
+		/* The project .npmrc installs @keetanetwork from npmjs; releases go to GitHub Packages */
+		'echo \'@keetanetwork:registry=https://npm.pkg.github.com\' > .npmrc',
 		'echo \'//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\' >> .npmrc',
 		'npm config set "@keetanetwork:registry=https://npm.pkg.github.com"',
 		'npm config set "@keetapay:registry=https://npm.pkg.github.com"',
