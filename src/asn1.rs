@@ -16,6 +16,7 @@ use rasn::{
 
 use crate::{
 	constants::ASN1_MAX_NESTING_DEPTH,
+	der::check_der,
 	get_js_array_from_asn_iter, get_js_big_int_from_big_int, get_js_context_tag_from_asn1_context,
 	objects::{ASN1BitString, ASN1Context, ASN1ContextTag, ASN1Object, ASN1RawBitString, ASN1OID},
 	types::{ASN1Data, JsType},
@@ -118,18 +119,14 @@ impl ASN1Decoder {
 			// Universal
 			0x00..=0x3F => (Tag::new(Class::Universal, bit), (bit & 0x20) != 0),
 
-			// Application: As on `types.rs` the Application class is not implemented, we will use the Universal class
-			// impl From<Tag> for JsType { (...) Class::Application => todo!(),
-			0x40..=0x7F => (Tag::new(Class::Universal, bit & 0x1F), (bit & 0x20) != 0),
-			// 0x40..=0x7F => (Tag::new(Class::Application, bit & 0x1F), (bit & 0x20) != 0),
+			// Application
+			0x40..=0x7F => (Tag::new(Class::Application, bit & 0x1F), (bit & 0x20) != 0),
 
 			// Context
 			0x80..=0xBF => (Tag::new(Class::Context, bit & 0x1F), (bit & 0x20) != 0),
 
-			// Private: As on `types.rs` the Private class is not implemented, we will use the Universal class
-			// impl From<Tag> for JsType { (...) Class::Private => todo!(),
-			0xC0..=0xFF => (Tag::new(Class::Universal, bit & 0x1F), (bit & 0x20) != 0),
-			// 0xC0..=0xFF => (Tag::new(Class::Private, bit & 0x1F), (bit & 0x20) != 0),
+			// Private
+			0xC0..=0xFF => (Tag::new(Class::Private, bit & 0x1F), (bit & 0x20) != 0),
 			_ => panic!("Invalid bit value"),
 		};
 
@@ -200,11 +197,6 @@ impl ASN1Decoder {
 	/// Get a Context object.
 	pub(crate) fn get_context(&self) -> Result<ASN1Context> {
 		self.decode::<ASN1Context>()
-	}
-
-	/// Decode into Any.
-	pub(crate) fn into_any(self) -> Result<Any> {
-		self.decode::<Any>()
 	}
 
 	/// Decode an object to an ASN1Object.
@@ -346,12 +338,16 @@ impl<'a> TryFrom<&'a str> for ASN1Decoder {
 
 	/// Create an instance of ASN1Decoder from Base64 or hex encoded data.
 	fn try_from(value: &'a str) -> Result<Self, Self::Error> {
-		if let Ok(result) = base64::decode(value) {
-			Self::try_from(result.as_slice())
-		} else if let Ok(result) = hex::decode(value) {
-			Self::try_from(result.as_slice())
-		} else {
-			bail!(ASN1NAPIError::UnknownStringFormat)
+		// Base64 is tried first. Some strings are valid as both base64 and
+		// hex, so when the base64 bytes are not accepted and the string is
+		// also hex, the hex bytes are decoded instead.
+		let from_base64 = base64::decode(value).map(|bytes| Self::try_from(bytes.as_slice()));
+
+		match (from_base64, hex::decode(value)) {
+			(Ok(Ok(result)), _) => Ok(result),
+			(_, Ok(bytes)) => Self::try_from(bytes.as_slice()),
+			(Ok(Err(error)), Err(_)) => Err(error),
+			(Err(_), Err(_)) => bail!(ASN1NAPIError::UnknownStringFormat),
 		}
 	}
 }
@@ -360,10 +356,11 @@ impl<'a> TryFrom<&'a [u8]> for ASN1Decoder {
 	type Error = Error;
 
 	/// Every decode entry that takes bytes from JS comes through here, so the
-	/// nesting check runs once per input. Nested elements use
+	/// nesting and DER checks run once per input. Nested elements use
 	/// `ASN1Decoder::new` directly and are not checked again.
 	fn try_from(value: &'a [u8]) -> Result<Self, Self::Error> {
 		check_nesting_depth(value, ASN1_MAX_NESTING_DEPTH)?;
+		check_der(value)?;
 		Ok(Self::new(value.into()))
 	}
 }

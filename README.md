@@ -24,6 +24,8 @@ use it to encode blocks, votes and certificates.
 - **Typed objects** for the ASN.1 types that have no JavaScript equivalent:
   object identifiers (by name, such as `sha256`, or dotted form), sets,
   printable, IA5 and UTF-8 strings, dates, bit strings and context tags.
+- **Strict decoding**: `ASN1toJS` accepts DER only, so each value has one
+  encoding, and refuses types it does not support.
 - **Big integers** as `bigint`, with `ASN1BigIntToBuffer` and
   `ASN1IntegerToBigInt` helpers.
 - **Prebuilt binaries** for Linux x64 (glibc and musl) and macOS arm64.

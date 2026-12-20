@@ -2,21 +2,23 @@ import test from 'ava'
 
 import * as lib from '..'
 
+/* A DER header: the tag, then the length in the shortest form */
+function header(tag: number, length: number): Buffer {
+  if (length < 0x80) {
+    return Buffer.from([tag, length])
+  }
+  const bytes: number[] = []
+  for (let rest = length; rest > 0; rest = Math.floor(rest / 0x100)) {
+    bytes.unshift(rest % 0x100)
+  }
+  return Buffer.from([tag, 0x80 | bytes.length, ...bytes])
+}
+
 /* Wrap an INTEGER in `depth` definite-length SEQUENCEs */
 function nestedSequences(depth: number): Buffer {
   let data = Buffer.from([0x02, 0x01, 0x01])
   for (let i = 0; i < depth; i++) {
-    const length = data.length
-    let header: Buffer
-    if (length < 0x80) {
-      header = Buffer.from([0x30, length])
-    } else {
-      header = Buffer.alloc(6)
-      header[0] = 0x30
-      header[1] = 0x84
-      header.writeUInt32BE(length, 2)
-    }
-    data = Buffer.concat([header, data])
+    data = Buffer.concat([header(0x30, data.length), data])
   }
   return data
 }
@@ -91,16 +93,16 @@ test('rejects many constructed parts side by side in a constructed string', (t) 
    * string, so each of these counts as 60,000 levels
    */
   const parts = Buffer.from('2400'.repeat(60_000), 'hex')
-  const header = Buffer.alloc(6)
-  header[1] = 0x84
-  header.writeUInt32BE(parts.length, 2)
+  const partsHeader = Buffer.alloc(6)
+  partsHeader[1] = 0x84
+  partsHeader.writeUInt32BE(parts.length, 2)
   const expected = { message: 'The provided ASN1 data is nested too deeply' }
 
-  const octetString = Buffer.concat([header, parts])
+  const octetString = Buffer.concat([partsHeader, parts])
   octetString[0] = 0x24
   t.throws(() => lib.ASN1Decoder.fromBuffer(octetString).intoBuffer(), expected)
 
-  const bitString = Buffer.concat([header, parts])
+  const bitString = Buffer.concat([partsHeader, parts])
   bitString[0] = 0x23
   t.throws(() => lib.ASN1Decoder.fromBuffer(bitString).intoBitString(), expected)
 
@@ -112,15 +114,10 @@ test('rejects many constructed parts side by side in a constructed string', (t) 
   t.throws(() => lib.ASN1Decoder.fromBuffer(longForm).intoBuffer(), expected)
 })
 
-test('decodes deep siblings under an indefinite-length element', (t) => {
+test('decodes deep siblings', (t) => {
   /* Three 60-level chains side by side count about 63 levels, not 180 */
-  const data = Buffer.concat([
-    Buffer.from([0x30, 0x80]),
-    nestedSequences(60),
-    nestedSequences(60),
-    nestedSequences(60),
-    Buffer.from([0x00, 0x00]),
-  ])
+  const chains = Buffer.concat([nestedSequences(60), nestedSequences(60), nestedSequences(60)])
+  const data = Buffer.concat([header(0x30, chains.length), chains])
 
   const decoded = lib.ASN1toJS(data)
   t.true(Array.isArray(decoded))
