@@ -59,7 +59,7 @@ do-test-cargo-only:
 do-test-no-dep-build: node_modules
 	npm run vitest -- run --config ./.vitest.config.mjs
 
-do-lint: node_modules
+do-lint: node_modules index.js index.d.ts
 	npm run eslint -- --config ./.eslint.config.mjs
 	rustfmt --check $(shell find src -type f)
 
