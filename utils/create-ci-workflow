@@ -632,7 +632,17 @@ for (const target of buildTargets) {
 
 	if (config.testable !== false && config.testQEMU === undefined) {
 		if (computeNodeJSArch({ ...config, target: target }) !== '') {
-			buildCommandsInput.push('make test');
+			/*
+			 * The Alpine build image's Node.js (from apk) is older than
+			 * Vitest supports, so run only the Rust tests here; the test
+			 * matrix runs the JS suite against this binary on current
+			 * node:*-alpine images
+			 */
+			if (isAlpine) {
+				buildCommandsInput.push('make do-test-cargo-only');
+			} else {
+				buildCommandsInput.push('make test');
+			}
 		}
 	}
 
