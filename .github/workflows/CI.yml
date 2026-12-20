@@ -273,7 +273,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["20","22","24"]
+        node: ["22","24"]
         settings:
           - target: x86_64-apple-darwin
             host: macos-latest
