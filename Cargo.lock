@@ -664,9 +664,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.51.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "e15237f89da3d11df641d3ddf5967315efa2d483fb5dbaad9e6de24f593324f2"
 dependencies = [
  "pin-project-lite",
 ]
