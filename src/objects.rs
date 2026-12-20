@@ -2,7 +2,6 @@ use std::collections::VecDeque;
 
 use anyhow::{bail, Error, Result};
 use chrono::{DateTime, Datelike, FixedOffset, Utc};
-use napi::bindgen_prelude::FromNapiValue;
 use napi::{Env, JsArrayBuffer, JsBuffer, JsNumber, JsObject, JsString, JsUnknown, ValueType};
 use rasn::{
 	de::Error as rasnDeError,
@@ -16,9 +15,9 @@ use crate::{
 	type_object,
 	types::ASN1Data,
 	utils::{
-		get_oid_elements_from_string, get_string_from_js, get_string_from_oid_elements,
-		get_string_kind_from_tag, get_string_kind_tag, header_length, is_ia5_string,
-		is_printable_string,
+		check_utc_time_year, get_fixed_date_from_js, get_oid_elements_from_string,
+		get_string_from_js, get_string_from_oid_elements, get_string_kind_from_tag,
+		get_string_kind_tag, header_length, is_ia5_string, is_printable_string,
 	},
 	ASN1Decoder, ASN1NAPIError,
 };
@@ -881,10 +880,17 @@ impl TryFrom<JsObject> for ASN1Date {
 		};
 
 		if date.is_date()? {
-			let date = DateTime::<FixedOffset>::from_unknown(date)?;
+			let date = get_fixed_date_from_js(date)?;
 
-			if kind.as_deref() == Some("utc") && date.year() >= 2050 {
-				bail!(ASN1NAPIError::InvalidUtcTime)
+			// Any kind other than "general" writes UTCTime, the default
+			// kind only before 2050
+			let writes_utc_time = match kind.as_deref() {
+				Some("utc") => true,
+				Some("general") => false,
+				_ => date.year() < 2050,
+			};
+			if writes_utc_time {
+				check_utc_time_year(&date)?;
 			}
 
 			Ok(Self {

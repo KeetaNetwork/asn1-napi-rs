@@ -130,13 +130,6 @@ impl From<Tag> for JsType {
 			Tag::PRINTABLE_STRING => JsType::StringObject,
 			Tag::IA5_STRING => JsType::StringObject,
 			Tag::UTF8_STRING => JsType::StringObject,
-			Tag::VISIBLE_STRING => JsType::String,
-			Tag::UNIVERSAL_STRING => JsType::String,
-			Tag::GENERAL_STRING => JsType::String,
-			Tag::GRAPHIC_STRING => JsType::String,
-			Tag::VIDEOTEX_STRING => JsType::String,
-			Tag::TELETEX_STRING => JsType::String,
-			Tag::NUMERIC_STRING => JsType::String,
 			Tag::BMP_STRING => JsType::String,
 			Tag::BIT_STRING => JsType::Object,
 			Tag::OCTET_STRING => JsType::Buffer,
@@ -145,11 +138,11 @@ impl From<Tag> for JsType {
 			Tag::UTC_TIME => JsType::DateTime,
 			Tag::OBJECT_IDENTIFIER => JsType::Object,
 			Tag::SET => JsType::Object,
-			context => match context.class {
+			// Other string types, ENUMERATED, REAL, high tag numbers and the
+			// APPLICATION and PRIVATE classes are not supported
+			other => match other.class {
 				Class::Context => JsType::Object,
-				Class::Universal => JsType::Unknown,
-				Class::Application => todo!(),
-				Class::Private => todo!(),
+				_ => JsType::Unknown,
 			},
 		}
 	}
@@ -184,7 +177,7 @@ impl TryFrom<ASN1Decoder> for ASN1Data {
 				}
 				_ => bail!(ASN1NAPIError::UnknownDateFormat),
 			},
-			JsType::Unknown => ASN1Data::Unknown(value.into_any()?),
+			JsType::Unknown => bail!(ASN1NAPIError::UnsupportedType),
 			JsType::Undefined | JsType::Null => ASN1Data::Null,
 		})
 	}

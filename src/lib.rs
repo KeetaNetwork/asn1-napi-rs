@@ -6,6 +6,7 @@ extern crate phf;
 
 mod asn1;
 mod constants;
+mod der;
 mod macros;
 mod objects;
 mod types;
@@ -72,6 +73,10 @@ enum ASN1NAPIError {
 	InvalidDataEncoding,
 	#[error("The provided ASN1 data is nested too deeply")]
 	NestingTooDeep,
+	#[error("The provided ASN1 data is not valid DER: {0}")]
+	NotDer(&'static str),
+	#[error("The provided ASN1 data uses a type that is not supported")]
+	UnsupportedType,
 }
 
 /// Helper to convert a JS bigint to a JS Buffer

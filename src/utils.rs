@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use anyhow::{bail, Result};
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDateTime, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDateTime, TimeZone, Utc};
 use napi::{
 	bindgen_prelude::FromNapiValue, Env, JsArrayBuffer, JsBoolean, JsBuffer, JsDate, JsNumber,
 	JsString, JsUnknown, ValueType,
@@ -11,6 +11,7 @@ use rasn::{ber::de::DecoderOptions, types::Utf8String, Decode, Tag};
 
 use crate::{
 	constants::{ASN1_DATE_TIME_GENERAL_FORMAT_WITH_MS, ASN1_DATE_TIME_UTC_FORMAT},
+	der::is_printable_byte,
 	get_js_obj_from_asn_string,
 	types::{ASN1Data, JsValue},
 	ASN1NAPIError,
@@ -95,9 +96,16 @@ pub(crate) fn get_utc_date_time_from_asn1_milli<T: AsRef<[u8]>>(data: T) -> Resu
 #[allow(deprecated)]
 pub(crate) fn get_fixed_date_from_js(data: JsUnknown) -> Result<DateTime<FixedOffset>> {
 	let js_date = JsDate::try_from(data)?;
-	let timestamp = js_date.value_of()? as i64;
-	let ts_secs = timestamp / 1000;
-	let ts_ns = ((timestamp % 1000) * 1_000_000) as u32;
+	let value = js_date.value_of()?;
+
+	// An invalid Date has a NaN time value
+	if !value.is_finite() {
+		bail!(ASN1NAPIError::UnknownDateFormat)
+	}
+
+	let timestamp = value as i64;
+	let ts_secs = timestamp.div_euclid(1000);
+	let ts_ns = (timestamp.rem_euclid(1000) * 1_000_000) as u32;
 
 	if let (Some(datetime), Some(offset)) = (
 		NaiveDateTime::from_timestamp_opt(ts_secs, ts_ns),
@@ -182,10 +190,20 @@ pub(crate) fn get_asn_string_type_from_js_unknown(data: JsUnknown) -> Result<ASN
 	}
 }
 
+/// UTCTime holds a two-digit year, which stands for 1950 to 2049.
+pub(crate) fn check_utc_time_year<Tz: TimeZone>(date: &DateTime<Tz>) -> Result<()> {
+	if (1950..2050).contains(&date.with_timezone(&Utc).year()) {
+		Ok(())
+	} else {
+		bail!(ASN1NAPIError::InvalidUtcTime)
+	}
+}
+
 /// Get an ASN1Data Date from a JsUnknown.
 pub(crate) fn get_asn_date_type_from_js_unknown(data: JsUnknown) -> Result<ASN1Data> {
 	let date = get_fixed_date_from_js(data)?;
 	if date.year() < 2050 {
+		check_utc_time_year(&date)?;
 		Ok(ASN1Data::UtcTime(date.to_utc()))
 	} else {
 		Ok(ASN1Data::GeneralizedTime(date))
@@ -226,17 +244,7 @@ pub(crate) fn get_js_value_from_asn1_data(env: Env, kind: &str, value: &str) -> 
 
 /// Check if a string is a printable string.
 pub(crate) fn is_printable_string(data: &str) -> bool {
-	let data: String = data
-		.chars()
-		.skip_while(|&c| !c.is_ascii_graphic())
-		.collect();
-	data.chars().all(|c| {
-		matches!(c,
-			'a'..='z' | 'A'..='Z' | '0'..='9' | ' ' |
-			'\'' | '(' | ')' | '+' | ',' | '.' | '/' |
-			':' | '=' | '?' | '-'
-		)
-	})
+	data.bytes().all(is_printable_byte)
 }
 
 /// Check if a string is an IA5 string.

@@ -71,6 +71,8 @@ test('ASN1 to Js mixed array conversion round trip', (t) => {
 test('ASN1 to Js conversion throws for any element that cannot be decoded or converted', (t) => {
 	const unknownFormat = { message: /unknown format/ }
 	const malformed = { message: /malformed/ }
+	const notDer = { message: /not valid DER/ }
+	const unsupported = { message: /not supported/ }
 
 	/*
 	 * A SET naming a BMPString value cannot be converted, placed at each
@@ -84,17 +86,15 @@ test('ASN1 to Js conversion throws for any element that cannot be decoded or con
 		['3010020101' + unconvertible, unknownFormat],
 		['3012' + unconvertible + 'a003020102', unknownFormat],
 		['300fa00d' + unconvertible, unknownFormat],
-		// Elements that cannot be converted, followed by another element
-		['30070c02c328020101', malformed],
-		['3005060002010101', malformed],
-		['300641010002010101', malformed],
-		['3006c1010002010101', malformed],
-		// Truncated elements, with definite and indefinite outer lengths
-		['30050201010405', malformed],
-		['3006020101300402', malformed],
-		['308002010104050000', malformed],
-		// A well-formed tag this crate does not support
-		['7003020101', malformed],
+		// Elements that cannot be converted or are not DER, followed by another element
+		['30070c02c328020101', notDer],
+		['30050600020101', notDer],
+		['3006410100020101', unsupported],
+		['3006c10100020101', unsupported],
+		// Truncated elements and an indefinite outer length are not DER
+		['30050201010405', notDer],
+		['3006020101300402', notDer],
+		['308002010104050000', notDer],
 	]
 
 	for (const [hex, expected] of inputs) {
@@ -113,11 +113,11 @@ test('ASN1 to Js conversion throws for any element that cannot be decoded or con
 
 	/*
 	 * With two failing elements, intoArray returns the first one's error.
-	 * ASN1toJS decodes the whole tree before converting it, so it reports
-	 * the decode failure of the second element instead
+	 * ASN1toJS decodes the whole tree before converting it, so it may
+	 * report the second element's error instead
 	 */
 	const twoFailures = new Uint8Array(
-		Buffer.from('3011' + unconvertible + '0c02c328', 'hex'),
+		Buffer.from('3010' + unconvertible + '0a0101', 'hex'),
 	).buffer
 	t.throws(() => new lib.ASN1Decoder(twoFailures).intoArray(), unknownFormat)
 	t.throws(() => lib.ASN1toJS(twoFailures))
