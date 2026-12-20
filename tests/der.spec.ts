@@ -43,10 +43,16 @@ test('Refuses encodings that are valid BER but not DER', (t) => {
 		'130140',
 		'1602c3a9',
 		'0c01ff',
-		// Times: missing seconds, trailing zero in a fraction, empty fraction
+		// Times: missing seconds, fractions other than three digits, .000
 		'170b323230393236313030305a',
 		'181232303232303932363130303030302e31305a',
 		'181032303232303932363130303030302e5a',
+		'181432303232303932363130303030302e313233345a',
+		'181332303232303932363130303030302e3030305a',
+		'181132303232303932363130303030302e355a',
+		// Leap seconds
+		'180f32303236303130313030303036305a',
+		'170d3236303130313030303036305a',
 		// Explicit tags must hold exactly one element
 		'a000',
 		'a006020101020101',

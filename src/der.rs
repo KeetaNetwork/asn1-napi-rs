@@ -5,12 +5,12 @@
 //! one encoding, so input that is not DER is refused here instead of being
 //! read into a value that encodes back to different bytes.
 //!
-//! GeneralizedTime is the one place where the check follows the encoders of
-//! this package and `@keetanetwork/node` instead of DER. Both write
-//! milliseconds as three digits, keeping trailing zeros (`.120Z`), and data
-//! signed with that form exists. A fraction of exactly three digits is
-//! therefore accepted. Any other fraction follows DER: at least one digit and
-//! no trailing zero.
+//! GeneralizedTime is the one place where the check follows the encoders
+//! instead of DER. The encoders write no fraction when the milliseconds are
+//! zero, and otherwise exactly three digits that keep trailing zeros
+//! (`.120Z`), and data signed with that form exists. The check accepts those
+//! two forms only, so each millisecond still has one encoding. Times have
+//! no leap seconds, since chrono reads `:60` as the next second.
 
 use anyhow::{bail, Result};
 
@@ -270,38 +270,63 @@ fn check_oid(contents: &[u8]) -> Result<()> {
 	Ok(())
 }
 
+/// Parse two ASCII digits.
+fn two_digits(digits: &[u8]) -> Option<u8> {
+	match digits {
+		[high @ b'0'..=b'9', low @ b'0'..=b'9'] => Some((high - b'0') * 10 + (low - b'0')),
+		_ => None,
+	}
+}
+
+/// Check `MMDDHHMMSS`: each field in range, and no leap second, so that one
+/// instant has one encoding.
+fn check_month_to_second(digits: &[u8]) -> bool {
+	let field = |index: usize| two_digits(&digits[index * 2..index * 2 + 2]);
+	digits.len() == 10
+		&& matches!(field(0), Some(1..=12))
+		&& matches!(field(1), Some(1..=31))
+		&& matches!(field(2), Some(0..=23))
+		&& matches!(field(3), Some(0..=59))
+		&& matches!(field(4), Some(0..=59))
+}
+
 /// UTCTime in DER is `YYMMDDHHMMSSZ`.
 fn check_utc_time(contents: &[u8]) -> Result<()> {
 	match contents.split_last() {
-		Some((b'Z', digits)) if digits.len() == 12 && digits.iter().all(u8::is_ascii_digit) => {
+		Some((b'Z', year))
+			if year.len() == 12
+				&& two_digits(&year[..2]).is_some()
+				&& check_month_to_second(&year[2..]) =>
+		{
 			Ok(())
 		}
 		_ => bail!(not_der("UTCTime must be YYMMDDHHMMSSZ")),
 	}
 }
 
-/// GeneralizedTime is `YYYYMMDDHHMMSS`, an optional fraction, then `Z`. See
-/// the module documentation for the fraction.
+/// GeneralizedTime is `YYYYMMDDHHMMSS`, then either no fraction or a fraction
+/// of exactly three digits that is not `000`, then `Z`. See the module
+/// documentation for why.
 fn check_generalized_time(contents: &[u8]) -> Result<()> {
+	let refuse = || not_der("GeneralizedTime must be YYYYMMDDHHMMSS[.fff]Z");
 	let text = match contents.split_last() {
 		Some((b'Z', text)) if text.len() >= 14 => text,
-		_ => bail!(not_der("GeneralizedTime must be YYYYMMDDHHMMSS[.fff]Z")),
+		_ => return Err(refuse()),
 	};
 
 	let (whole, fraction) = text.split_at(14);
-	if !whole.iter().all(u8::is_ascii_digit) {
-		bail!(not_der("GeneralizedTime must be YYYYMMDDHHMMSS[.fff]Z"));
+	if !whole[..4].iter().all(u8::is_ascii_digit) || !check_month_to_second(&whole[4..]) {
+		return Err(refuse());
 	}
 
 	match fraction {
 		[] => Ok(()),
-		[b'.', digits @ ..] if !digits.is_empty() && digits.iter().all(u8::is_ascii_digit) => {
-			if digits.len() != 3 && digits.last() == Some(&b'0') {
-				bail!(not_der("GeneralizedTime fraction has a trailing zero"));
-			}
+		[b'.', digits @ ..]
+			if digits.len() == 3 && digits.iter().all(u8::is_ascii_digit) && digits != b"000" =>
+		{
 			Ok(())
 		}
-		_ => bail!(not_der("GeneralizedTime must be YYYYMMDDHHMMSS[.fff]Z")),
+		_ => Err(refuse()),
 	}
 }
 
@@ -355,7 +380,6 @@ mod test {
 			"17 0D 32 32 30 39 32 36 31 30 30 30 30 30 5A",
 			"18 0F 32 30 32 32 30 39 32 36 31 30 30 30 30 30 5A",
 			"18 13 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2E 31 32 30 5A",
-			"18 11 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2E 35 5A",
 			"BF 1F 03 02 01 01",
 		] {
 			assert_der(text);
@@ -509,12 +533,23 @@ mod test {
 			"17 0B 32 32 30 39 32 36 31 30 30 30 5A",
 			"17 11 32 32 30 39 32 36 31 30 30 30 30 30 2B 30 31 30 30",
 			"17 0C 32 32 30 39 32 36 31 30 30 30 30 30",
-			// GeneralizedTime with a short fraction ending in zero, an empty fraction, a comma
+			// GeneralizedTime with a short fraction, an empty fraction, a comma, no Z
 			"18 11 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2E 30 5A",
 			"18 12 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2E 31 30 5A",
 			"18 10 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2E 5A",
 			"18 11 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2C 35 5A",
 			"18 0E 32 30 32 32 30 39 32 36 31 30 30 30 30 30",
+			// GeneralizedTime fractions other than three digits, and .000
+			"18 11 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2E 35 5A",
+			"18 14 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2E 31 32 33 34 5A",
+			"18 13 32 30 32 32 30 39 32 36 31 30 30 30 30 30 2E 30 30 30 5A",
+			// Leap seconds, and fields out of range
+			"18 0F 32 30 32 36 30 31 30 31 30 30 30 30 36 30 5A",
+			"17 0D 32 36 30 31 30 31 30 30 30 30 36 30 5A",
+			"18 0F 32 30 32 36 31 33 30 31 30 30 30 30 30 30 5A",
+			"18 0F 32 30 32 36 30 31 30 30 30 30 30 30 30 30 5A",
+			"17 0D 32 36 30 31 30 31 32 34 30 30 30 30 5A",
+			"17 0D 32 36 30 31 30 31 30 30 36 30 30 30 5A",
 		] {
 			assert_not_der(text);
 		}
