@@ -32,8 +32,8 @@ The Makefile owns the recipes.
 | --- | --- |
 | `make node_modules` | `npm clean-install` from `package.json` and `package-lock.json` |
 | `make` | `index.js`, `index.d.ts`, and `asn1-napi-rs.node` |
-| `make test` | `cargo test`, then Ava |
-| `make do-lint` | eslint and rustfmt check |
+| `make test` | `cargo test`, a type check of the tests, then Vitest |
+| `make do-lint` | ESLint with the shared Keeta config, and rustfmt check |
 
 `index.d.ts` may be absent until `make`. The Makefile `index.js` rule generates `index.js` and `index.d.ts`. That rule then appends the `ASN1AnyJS` union to `index.d.ts`.
 
@@ -48,7 +48,7 @@ make
 make test
 ```
 
-Ava specs live under `tests/`.
+Vitest tests live under `tests/`, configured by `.vitest.config.mjs`.
 
 ```bash
 make do-lint
@@ -56,7 +56,7 @@ make do-lint
 
 ## One round-trip
 
-The integer round-trip in `tests/integer.spec.ts` encodes a JS number through `JStoASN1`, emits BER through `toBER`, and decodes through `ASN1toJS`.
+The integer round-trip in `tests/integer.test.ts` encodes a JS number through `JStoASN1`, emits BER through `toBER`, and decodes through `ASN1toJS`.
 
 ```ts
 import * as lib from '..'
@@ -65,9 +65,9 @@ const value = 42
 lib.ASN1toJS(lib.JStoASN1(value).toBER())
 ```
 
-That call returns `BigInt(value)` in `tests/integer.spec.ts`. The same file also constructs `ASN1Decoder` from BER bytes and calls `intoInteger`.
+That call returns `BigInt(value)` in `tests/integer.test.ts`. The same file also constructs `ASN1Decoder` from BER bytes and calls `intoInteger`.
 
-The OID round-trip in `tests/object.oid.spec.ts` uses the same path with an `ASN1OID` value.
+The OID round-trip in `tests/object.oid.test.ts` uses the same path with an `ASN1OID` value.
 
 ```ts
 import * as lib from '..'

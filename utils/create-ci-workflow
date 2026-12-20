@@ -11,17 +11,17 @@ const outputFile = path.resolve(path.join(__dirname, '..', '.github', 'workflows
 /**
  * NodeJS Versions to test against
  */
-const nodeJSVersions = ['18', '20'];
+const nodeJSVersions = ['22', '24'];
 
 /**
  * NodeJS Version to build against
  */
-const nodeJSVersion = '18.20.8';
+const nodeJSVersion = '24.24.0';
 
 /**
  * NodeJS Version to Build against
  */
-const mainNodeJSVersion = nodeJSVersions[0];
+const mainNodeJSVersion = '24';
 
 /**
  * Command to run tests
@@ -42,6 +42,7 @@ const testCommand = 'make do-test-no-dep-build';
  * @property {string} [dockerImage] The Docker image to use for building, if excluded then Docker is not used
  * @property {string} [testDocker] The Docker image to use for testing, if excluded then the docker image used for testing is derived from @see dockerImage
  * @property {{ [key: string]: string }} [npmConfig] NPM configuration options to set before running tests
+ * @property {string[]} [testNodeVersions] Node.js versions to test this target with, if omitted then every version in @see nodeJSVersions
  * @property {{ platform: string; dockerVariant?: string }} [testQEMU] QEMU configuration for running tests, if omitted then QEMU is not used -- if specified then "testDocker" is ignored
  */
 /**
@@ -120,9 +121,11 @@ const targetConfiguration = {
 			'supportedArchitectures:libc': 'glibc',
 			'supportedArchitectures:cpu': 'arm'
 		},
+		/* Node.js 24 and later publish no armv7 binaries or Docker images */
+		testNodeVersions: ['22'],
 		testQEMU: {
 			platform: 'linux/arm/v7',
-			dockerVariant: 'bullseye-slim'
+			dockerVariant: 'bookworm-slim'
 		}
 	},
 	'aarch64-linux-android': {
@@ -632,7 +635,17 @@ for (const target of buildTargets) {
 
 	if (config.testable !== false && config.testQEMU === undefined) {
 		if (computeNodeJSArch({ ...config, target: target }) !== '') {
-			buildCommandsInput.push('make test');
+			/*
+			 * The Alpine build image's Node.js (from apk) is older than
+			 * Vitest supports, so run only the Rust tests here; the test
+			 * matrix runs the JS suite against this binary on current
+			 * node:*-alpine images
+			 */
+			if (isAlpine) {
+				buildCommandsInput.push('make do-test-cargo-only');
+			} else {
+				buildCommandsInput.push('make test');
+			}
 		}
 	}
 
@@ -743,9 +756,31 @@ output.push(
 	'    strategy:',
 	'      fail-fast: false',
 	'      matrix:',
-	`        node: ${JSON.stringify(nodeJSVersions)}`,
-	'        settings:'
+	`        node: ${JSON.stringify(nodeJSVersions)}`
 );
+{
+	const testExcludes = [];
+	for (const target of buildTargets) {
+		const config = targetConfiguration[target];
+		if (config.testable === false || config.testNodeVersions === undefined) {
+			continue;
+		}
+		for (const nodeJSVersion of nodeJSVersions) {
+			if (config.testNodeVersions.includes(nodeJSVersion)) {
+				continue;
+			}
+			testExcludes.push(
+				`          - node: ${JSON.stringify(nodeJSVersion)}`,
+				'            settings:',
+				`              target: ${target}`
+			);
+		}
+	}
+	if (testExcludes.length > 0) {
+		output.push('        exclude:', ...testExcludes);
+	}
+}
+output.push('        settings:');
 for (const target of buildTargets) {
 	const config = targetConfiguration[target];
 
@@ -939,6 +974,8 @@ output.push(
 	/* Setup NPM for Publishing to a GitHub Package Registry */
 	'      - name: Configure NPM Publish',
 	...emitMultiLineScript(4, 'run', [
+		/* The project .npmrc installs @keetanetwork from npmjs; releases go to GitHub Packages */
+		'echo \'@keetanetwork:registry=https://npm.pkg.github.com\' > .npmrc',
 		'echo \'//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\' >> .npmrc',
 		'npm config set "@keetanetwork:registry=https://npm.pkg.github.com"',
 		'npm config set "@keetapay:registry=https://npm.pkg.github.com"',

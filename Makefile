@@ -24,10 +24,9 @@ node_modules: node_modules/.done
 	@touch node_modules
 
 # Build the local NAPI module
-index.js: Cargo.toml Cargo.lock package.json package-lock.json tsconfig.json node_modules $(shell find src -type f) build.rs utils/helpers.ts
+index.js: Cargo.toml Cargo.lock package.json package-lock.json node_modules $(shell find src -type f) build.rs
 	rm -rf __TMP__
 	npm run napi -- build --platform --release __TMP__ $(NAPI_LOCAL_BUILD_ARGS)
-	npm run prettier -- __TMP__/index.* --write --loglevel error
 	rm -f index.js index.d.ts
 	mv __TMP__/index.* __TMP__/asn1-napi-rs.*.node ./
 	rmdir __TMP__
@@ -46,7 +45,8 @@ asn1-napi-rs.node: index.js
 # Run automated tests
 test: node_modules index.js index.d.ts asn1-napi-rs.node
 	cargo test
-	npm run ava
+	npm run tsc -- -p tsconfig.json
+	npm run vitest -- run --config ./.vitest.config.mjs
 
 # Run just the Cargo tests, which does not require the NAPI module to be built
 do-test-cargo-only:
@@ -57,18 +57,18 @@ do-test-cargo-only:
 # and we do not want to rebuild them just because they are technically out
 # of date
 do-test-no-dep-build: node_modules
-	npm run ava
+	npm run vitest -- run --config ./.vitest.config.mjs
 
-do-lint: node_modules
-	npm run eslint -- -c ./.eslintrc.yml .
+do-lint: node_modules index.js index.d.ts
+	npm run eslint -- --config ./.eslint.config.mjs
 	rustfmt --check $(shell find src -type f)
 
 # Run automated benchmarks
 do-bench: node_modules index.js index.d.ts asn1-napi-rs.node
-	node -r @swc-node/register benchmark/bench.ts
+	npm run tsx -- benchmark/bench.ts
 
 # Create an npm package
-do-npm-publish: node_modules
+do-npm-publish:
 	npm publish
 
 # Remove generated files

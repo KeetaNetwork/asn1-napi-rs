@@ -47,59 +47,31 @@
 	},
 	"publishConfig": {
 		"registry": "https://npm.pkg.github.com",
+		"@keetanetwork:registry": "https://npm.pkg.github.com",
 		"access": "restricted"
 	},
 	"scripts": {
-		"ava": "ava",
-		"bench": "node -r @swc-node/register benchmark/bench.ts",
+		"bench": "tsx benchmark/bench.ts",
 		"eslint": "eslint",
 		"napi": "napi",
-		"prettier": "prettier",
+		"tsc": "tsc",
+		"tsx": "tsx",
+		"vitest": "vitest",
 		"make:test": "make test",
 		"make:clean": "make clean",
 		"make:do-bench": "make do-bench",
 		"make:distclean": "make distclean"
 	},
 	"devDependencies": {
+		"@keetanetwork/eslint-config-typescript": "1.5.0",
 		"@napi-rs/cli": "2.14.7",
-		"@swc-node/register": "1.10.9",
-		"@types/node": "18.8.3",
-		"@typescript-eslint/eslint-plugin": "5.39.0",
-		"@typescript-eslint/parser": "5.39.0",
-		"asn1js": "2.4.0",
-		"ava": "4.3.3",
+		"@types/node": "24.19.0",
+		"asn1js": "4.1.0",
 		"benny": "3.7.1",
-		"chalk": "5.0.1",
-		"eslint": "8.25.0",
-		"eslint-config-prettier": "8.5.0",
-		"eslint-plugin-import": "2.26.0",
-		"eslint-plugin-prettier": "4.2.1",
-		"husky": "8.0.1",
-		"lint-staged": "13.0.3",
-		"npm-run-all": "4.1.5",
-		"prettier": "2.7.1",
-		"typescript": "4.8.4"
-	},
-	"lint-staged": {
-		"*.@(js|ts|tsx)": [
-			"eslint -c .eslintrc.yml --fix"
-		],
-		"*.@(js|ts|tsx|yml|yaml|md|json)": [
-			"prettier --write"
-		]
-	},
-	"ava": {
-		"require": [
-			"@swc-node/register"
-		],
-		"extensions": [
-			"ts"
-		],
-		"timeout": "2m",
-		"workerThreads": false,
-		"environmentVariables": {
-			"TS_NODE_PROJECT": "./tsconfig.json"
-		}
+		"eslint": "9.39.5",
+		"tsx": "4.23.16",
+		"typescript": "5.6.3",
+		"vitest": "5.0.3"
 	},
 	"bugs": {
 		"url": "https://github.com/KeetaNetwork/asn1-napi-rs/issues"
