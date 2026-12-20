@@ -274,6 +274,10 @@ jobs:
       fail-fast: false
       matrix:
         node: ["22","24"]
+        exclude:
+          - node: "24"
+            settings:
+              target: armv7-unknown-linux-gnueabihf
         settings:
           - target: x86_64-apple-darwin
             host: macos-latest
@@ -325,7 +329,7 @@ jobs:
             host: ubuntu-latest
             nodejsArch: ''
             docker: false
-            dockerVariant: bullseye-slim
+            dockerVariant: bookworm-slim
             npmConfig: |
               npm config set supportedArchitectures:libc glibc
               npm config set supportedArchitectures:cpu arm
