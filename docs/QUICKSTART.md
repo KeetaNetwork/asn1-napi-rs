@@ -10,7 +10,7 @@ Read this page when you clone the repository or when you install the published p
 
 ## Install
 
-`package.json` `name` is `@keetanetwork/asn1-napi-rs`. `package.json` `publishConfig.registry` is `https://npm.pkg.github.com`. Root `.npmrc` sets `@keetanetwork:registry=https://npm.pkg.github.com`.
+`package.json` `name` is `@keetanetwork/asn1-napi-rs`. `package.json` `publishConfig.registry` is `https://npm.pkg.github.com`. Root `.npmrc` installs `@keetanetwork` dev dependencies from npmjs; the CI publish job points the scope at GitHub Packages.
 
 ```bash
 npm install @keetanetwork/asn1-napi-rs
