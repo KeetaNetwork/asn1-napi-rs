@@ -86,8 +86,8 @@ make do-bench       # compare the Rust and TypeScript implementations
 
 ### Release
 
-Releases are built by GitHub Actions. To release, change `version` in
-`package.json` (and `Cargo.toml`) to the new
+Releases are built by GitHub Actions. To release, change the version in
+`package.json`, `package-lock.json`, `Cargo.toml` and `Cargo.lock` to the new
 [semantic version](https://semver.org) and merge it to `main`. When that push
 passes the CI workflow and the version has no tag yet, the workflow packs the
 built modules, publishes the package to GitHub Packages, attests the tarball
