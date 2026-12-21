@@ -15,9 +15,10 @@ use crate::{
 	type_object,
 	types::ASN1Data,
 	utils::{
-		check_utc_time_year, get_fixed_date_from_js, get_oid_elements_from_string,
-		get_string_from_js, get_string_from_oid_elements, get_string_kind_from_tag,
-		get_string_kind_tag, header_length, is_ia5_string, is_printable_string,
+		check_utc_time_year, get_bmp_bytes_from_string, get_fixed_date_from_js,
+		get_oid_elements_from_string, get_string_from_js, get_string_from_oid_elements,
+		get_string_kind_from_tag, get_string_kind_tag, has_utf16_surrogate, header_length,
+		is_bmp_string, is_ia5_string, is_printable_string,
 	},
 	ASN1Decoder, ASN1NAPIError,
 };
@@ -127,7 +128,7 @@ pub struct ASN1String {
 	#[napi(ts_type = "'string'")]
 	pub r#type: &'static str,
 	pub value: String,
-	#[napi(ts_type = "'ia5' | 'utf8' | 'printable'")]
+	#[napi(ts_type = "'ia5' | 'utf8' | 'printable' | 'bmp'")]
 	pub kind: String,
 }
 
@@ -289,6 +290,7 @@ impl ASN1String {
 			"ia5" => Tag::IA5_STRING,
 			"utf8" => Tag::UTF8_STRING,
 			"printable" => Tag::PRINTABLE_STRING,
+			"bmp" => Tag::BMP_STRING,
 			_ => Tag::UTF8_STRING,
 		}
 	}
@@ -435,6 +437,12 @@ impl Encode for ASN1String {
 			}
 			"printable" => {
 				encoder.encode_utf8_string(Tag::PRINTABLE_STRING, &self.value)?;
+			}
+			"bmp" => {
+				let bytes = get_bmp_bytes_from_string(&self.value).ok_or_else(|| {
+					<E as Encoder>::Error::custom(ASN1NAPIError::InvalidStringEncoding)
+				})?;
+				encoder.encode_octet_string(Tag::BMP_STRING, &bytes)?;
 			}
 			_ => {
 				return Err(<E as Encoder>::Error::custom(
@@ -844,11 +852,25 @@ impl TryFrom<JsObject> for ASN1String {
 		if let Ok(ValueType::String) = kind.get_type() {
 			if let Ok(ValueType::String) = value.get_type() {
 				let kind = get_string_from_js(kind)?;
+
+				/*
+				 * Converting to UTF-8 replaces a lone surrogate with U+FFFD,
+				 * so read the UTF-16 units to refuse surrogates in a
+				 * BMPString, which the decoder refuses as well
+				 */
+				if kind == "bmp"
+					&& has_utf16_surrogate(obj.get_named_property(ASN1_OBJECT_VALUE_KEY)?)?
+				{
+					bail!(ASN1NAPIError::InvalidStringEncoding)
+				}
+
 				let value = get_string_from_js(value)?;
 
 				if kind == "printable" && !is_printable_string(&value) {
 					bail!(ASN1NAPIError::InvalidStringEncoding)
 				} else if kind == "ia5" && !is_ia5_string(&value) {
+					bail!(ASN1NAPIError::InvalidStringEncoding)
+				} else if kind == "bmp" && !is_bmp_string(&value) {
 					bail!(ASN1NAPIError::InvalidStringEncoding)
 				}
 

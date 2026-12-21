@@ -18,7 +18,9 @@ use crate::{
 	constants::{ASN1_OBJECT_DATE_KEY, ASN1_OBJECT_KIND_KEY, ASN1_OBJECT_TYPE_KEY},
 	get_big_int_from_integer, get_js_big_int_from_big_int, get_js_obj_from_asn_data,
 	get_js_obj_from_asn_object,
-	objects::{ASN1Date, ASN1Object, ASN1RawBitString, ASN1Struct, TypedObject, ASN1OID},
+	objects::{
+		ASN1Date, ASN1Object, ASN1RawBitString, ASN1String, ASN1Struct, TypedObject, ASN1OID,
+	},
 	utils::{
 		get_array_buffer_from_js, get_array_from_js, get_asn_date_type_from_js_unknown,
 		get_asn_string_type_from_js_unknown, get_big_int_from_js, get_boolean_from_js,
@@ -130,7 +132,7 @@ impl From<Tag> for JsType {
 			Tag::PRINTABLE_STRING => JsType::StringObject,
 			Tag::IA5_STRING => JsType::StringObject,
 			Tag::UTF8_STRING => JsType::StringObject,
-			Tag::BMP_STRING => JsType::String,
+			Tag::BMP_STRING => JsType::StringObject,
 			Tag::BIT_STRING => JsType::Object,
 			Tag::OCTET_STRING => JsType::Buffer,
 			Tag::SEQUENCE => JsType::Sequence,
@@ -163,6 +165,11 @@ impl TryFrom<ASN1Decoder> for ASN1Data {
 					ASN1Data::PrintableString(Implicit::new(value.into_string()?))
 				}
 				Tag::UTF8_STRING => ASN1Data::Utf8String(Implicit::new(value.into_string()?)),
+				// No plain string is written as a BMPString, so it keeps its kind
+				Tag::BMP_STRING => ASN1Data::Object(ASN1Object::String(ASN1String::new(
+					value.into_string()?,
+					Some("bmp".to_string()),
+				))),
 				_ => bail!(ASN1NAPIError::UnknownStringFormat),
 			},
 			JsType::Buffer => ASN1Data::Bytes(value.into_bytes()?),

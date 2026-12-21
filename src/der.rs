@@ -232,6 +232,13 @@ fn check_universal_contents(number: u32, contents: &[u8]) -> Result<()> {
 			if contents.len() % 2 != 0 {
 				bail!(not_der("BMPString length is not a multiple of 2"));
 			}
+			// BMPString holds UCS-2 code units, so surrogates are not characters
+			if contents
+				.chunks_exact(2)
+				.any(|unit| (0xD8..=0xDF).contains(&unit[0]))
+			{
+				bail!(not_der("BMPString with a surrogate code unit"));
+			}
 		}
 		universal::UTC_TIME => check_utc_time(contents)?,
 		universal::GENERALIZED_TIME => check_generalized_time(contents)?,

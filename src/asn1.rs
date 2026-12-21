@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 use rasn::{
 	ber::{decode, encode},
 	types::{
-		Any, BitString, BmpString, Class, GeneralString, Ia5String, NumericString, OctetString,
+		Any, BitString, Class, GeneralString, Ia5String, NumericString, OctetString,
 		PrintableString, UniversalString, Utf8String, VisibleString,
 	},
 	Decode, Tag,
@@ -20,7 +20,10 @@ use crate::{
 	get_js_array_from_asn_iter, get_js_big_int_from_big_int, get_js_context_tag_from_asn1_context,
 	objects::{ASN1BitString, ASN1Context, ASN1ContextTag, ASN1Object, ASN1RawBitString, ASN1OID},
 	types::{ASN1Data, JsType},
-	utils::{check_nesting_depth, get_utc_date_time_from_asn1_milli, get_vec_from_js_unknown},
+	utils::{
+		check_nesting_depth, get_string_from_bmp_bytes, get_utc_date_time_from_asn1_milli,
+		get_vec_from_js_unknown, header_length,
+	},
 	ASN1NAPIError,
 };
 
@@ -114,19 +117,25 @@ impl ASN1Decoder {
 			n => n,
 		};
 
+		// A tag number of 31 or more follows the first byte in base 128
+		let number = match bit & 0x1F {
+			0x1F => get_long_tag_number(&data[1..]),
+			short => short,
+		};
+
 		// Match tag
 		let (tag, is_constructed) = match bit {
 			// Universal
 			0x00..=0x3F => (Tag::new(Class::Universal, bit), (bit & 0x20) != 0),
 
 			// Application
-			0x40..=0x7F => (Tag::new(Class::Application, bit & 0x1F), (bit & 0x20) != 0),
+			0x40..=0x7F => (Tag::new(Class::Application, number), (bit & 0x20) != 0),
 
 			// Context
-			0x80..=0xBF => (Tag::new(Class::Context, bit & 0x1F), (bit & 0x20) != 0),
+			0x80..=0xBF => (Tag::new(Class::Context, number), (bit & 0x20) != 0),
 
 			// Private
-			0xC0..=0xFF => (Tag::new(Class::Private, bit & 0x1F), (bit & 0x20) != 0),
+			0xC0..=0xFF => (Tag::new(Class::Private, number), (bit & 0x20) != 0),
 			_ => panic!("Invalid bit value"),
 		};
 
@@ -151,6 +160,12 @@ impl ASN1Decoder {
 	/// Get the raw ASN.1 data.
 	pub fn get_raw(&self) -> &[u8] {
 		&self.data
+	}
+
+	/// Get the contents of the element, after its header.
+	pub(crate) fn get_contents(&self) -> Result<&[u8]> {
+		let length = header_length(&self.data).map_err(ASN1NAPIError::NotDer)?;
+		Ok(&self.data[length..])
 	}
 
 	pub fn get_is_constructed(&self) -> bool {
@@ -232,7 +247,7 @@ impl ASN1Decoder {
 	pub fn into_string(&self) -> Result<String> {
 		Ok(match *self.get_tag() {
 			Tag::PRINTABLE_STRING => self.decode::<PrintableString>()?.as_str().into(),
-			Tag::BMP_STRING => self.decode::<BmpString>()?.as_str().into(),
+			Tag::BMP_STRING => get_string_from_bmp_bytes(self.get_contents()?)?,
 			Tag::GENERAL_STRING => self.decode::<GeneralString>()?.as_str().into(),
 			Tag::IA5_STRING => self.decode::<Ia5String>()?.as_str().into(),
 			Tag::VISIBLE_STRING => self.decode::<VisibleString>()?.as_str().into(),
@@ -371,6 +386,22 @@ impl TryFrom<Vec<u8>> for ASN1Decoder {
 	fn try_from(value: Vec<u8>) -> Result<Self, Self::Error> {
 		Self::try_from(value.as_slice())
 	}
+}
+
+/// Read a tag number written in base 128 after the first tag byte. The DER
+/// check has already refused numbers that are truncated, padded or above
+/// u32, so this only saturates instead of failing.
+fn get_long_tag_number(bytes: &[u8]) -> u32 {
+	let mut number: u32 = 0;
+	for byte in bytes {
+		number = number
+			.saturating_mul(0x80)
+			.saturating_add(u32::from(byte & 0x7F));
+		if byte & 0x80 == 0 {
+			break;
+		}
+	}
+	number
 }
 
 #[cfg(test)]
@@ -735,6 +766,21 @@ mod test {
 			obj.get_context().unwrap(),
 			ASN1Context::new(0, contents, "explicit")
 		);
+	}
+
+	#[test]
+	fn test_asn1_long_form_context_tag_number() {
+		for (hex, number) in [
+			("9f1f00", 31),
+			("9f2000", 32),
+			("9f7f00", 127),
+			("9f810000", 128),
+			("bf8100020500", 128),
+		] {
+			let obj = ASN1Decoder::from_hex(hex.into()).unwrap();
+			assert_eq!(obj.get_tag().value, number, "{hex}");
+			assert_eq!(obj.get_context().unwrap().value, number, "{hex}");
+		}
 	}
 
 	#[test]

@@ -71,23 +71,22 @@ test('ASN1 to Js mixed array conversion round trip', function() {
 })
 
 test('ASN1 to Js conversion throws for any element that cannot be decoded or converted', function() {
-	const unknownFormat = { message: /unknown format/ }
 	const malformed = { message: /malformed/ }
 	const notDer = { message: /not valid DER/ }
 	const unsupported = { message: /not supported/ }
 
 	/*
-	 * A SET naming a BMPString value cannot be converted, placed at each
-	 * position of a sequence and under a context tag
+	 * A SET naming an OCTET STRING value cannot be converted, placed at
+	 * each position of a sequence and under a context tag
 	 */
-	const unconvertible = '310b300906035504031e020041'
+	const unconvertible = '310b3009060355040304020041'
 	const inputs: [string, { message: RegExp }][] = [
-		['300d' + unconvertible, unknownFormat],
-		['3010' + unconvertible + '020101', unknownFormat],
-		['3013020101' + unconvertible + '020101', unknownFormat],
-		['3010020101' + unconvertible, unknownFormat],
-		['3012' + unconvertible + 'a003020102', unknownFormat],
-		['300fa00d' + unconvertible, unknownFormat],
+		['300d' + unconvertible, malformed],
+		['3010' + unconvertible + '020101', malformed],
+		['3013020101' + unconvertible + '020101', malformed],
+		['3010020101' + unconvertible, malformed],
+		['3012' + unconvertible + 'a003020102', malformed],
+		['300fa00d' + unconvertible, malformed],
 		// Elements that cannot be converted or are not DER, followed by another element
 		['30070c02c328020101', notDer],
 		['30050600020101', notDer],
@@ -121,6 +120,6 @@ test('ASN1 to Js conversion throws for any element that cannot be decoded or con
 	const twoFailures = new Uint8Array(
 		Buffer.from('3010' + unconvertible + '0a0101', 'hex')
 	).buffer
-	expectThrows(() => { new lib.ASN1Decoder(twoFailures).intoArray(); }, unknownFormat)
+	expectThrows(() => { new lib.ASN1Decoder(twoFailures).intoArray(); }, malformed)
 	expectThrows(() => lib.ASN1toJS(twoFailures))
 })
