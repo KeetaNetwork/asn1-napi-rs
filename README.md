@@ -23,7 +23,7 @@ use it to encode blocks, votes and certificates.
   `ASN1toJS` returns one, with TypeScript types.
 - **Typed objects** for the ASN.1 types that have no JavaScript equivalent:
   object identifiers (by name, such as `sha256`, or dotted form), sets,
-  printable, IA5 and UTF-8 strings, dates, bit strings and context tags.
+  printable, IA5, UTF-8 and BMP strings, dates, bit strings and context tags.
 - **Strict decoding**: `ASN1toJS` accepts DER only, so each value has one
   encoding, and refuses types it does not support.
 - **Big integers** as `bigint`, with `ASN1BigIntToBuffer` and

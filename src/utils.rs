@@ -190,6 +190,47 @@ pub(crate) fn get_asn_string_type_from_js_unknown(data: JsUnknown) -> Result<ASN
 	}
 }
 
+/// Whether a string can be written as a BMPString: every character is in
+/// the Basic Multilingual Plane, so it is one UCS-2 code unit.
+pub(crate) fn is_bmp_string(data: &str) -> bool {
+	data.chars().all(|c| (c as u32) <= 0xFFFF)
+}
+
+/// Decode BMPString contents: UCS-2, big-endian. The DER check has
+/// already refused an odd length and surrogate code units.
+pub(crate) fn get_string_from_bmp_bytes(data: &[u8]) -> Result<String> {
+	if data.len() % 2 != 0 {
+		bail!(ASN1NAPIError::NotDer(
+			"BMPString length is not a multiple of 2"
+		));
+	}
+
+	let units = data
+		.chunks_exact(2)
+		.map(|unit| u16::from_be_bytes([unit[0], unit[1]]));
+	let mut value = String::with_capacity(data.len() / 2);
+	for unit in char::decode_utf16(units) {
+		match unit {
+			Ok(c) if (c as u32) <= 0xFFFF => value.push(c),
+			_ => bail!(ASN1NAPIError::NotDer(
+				"BMPString with a surrogate code unit"
+			)),
+		}
+	}
+
+	Ok(value)
+}
+
+/// Encode a string as BMPString contents (UCS-2, big-endian).
+pub(crate) fn get_bmp_bytes_from_string(data: &str) -> Option<Vec<u8>> {
+	let mut bytes = Vec::with_capacity(data.len() * 2);
+	for c in data.chars() {
+		let code = u16::try_from(c as u32).ok()?;
+		bytes.extend_from_slice(&code.to_be_bytes());
+	}
+	Some(bytes)
+}
+
 /// UTCTime holds a two-digit year, which stands for 1950 to 2049.
 pub(crate) fn check_utc_time_year<Tz: TimeZone>(date: &DateTime<Tz>) -> Result<()> {
 	if (1950..2050).contains(&date.with_timezone(&Utc).year()) {
@@ -268,6 +309,7 @@ pub(crate) fn convert_string_kind_to_tag(kind: &str) -> Result<Tag> {
 		"printable" => Tag::PRINTABLE_STRING,
 		"ia5" => Tag::IA5_STRING,
 		"utf8" => Tag::UTF8_STRING,
+		"bmp" => Tag::BMP_STRING,
 		_ => bail!(ASN1NAPIError::UnknownStringFormat),
 	})
 }
@@ -277,6 +319,7 @@ pub(crate) fn get_string_kind_from_tag(tag: Tag) -> &'static str {
 		Tag::PRINTABLE_STRING => "printable",
 		Tag::IA5_STRING => "ia5",
 		Tag::UTF8_STRING => "utf8",
+		Tag::BMP_STRING => "bmp",
 		_ => "unknown",
 	}
 }

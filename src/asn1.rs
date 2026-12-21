@@ -8,7 +8,7 @@ use num_bigint::BigInt;
 use rasn::{
 	ber::{decode, encode},
 	types::{
-		Any, BitString, BmpString, Class, GeneralString, Ia5String, NumericString, OctetString,
+		Any, BitString, Class, GeneralString, Ia5String, NumericString, OctetString,
 		PrintableString, UniversalString, Utf8String, VisibleString,
 	},
 	Decode, Tag,
@@ -20,7 +20,10 @@ use crate::{
 	get_js_array_from_asn_iter, get_js_big_int_from_big_int, get_js_context_tag_from_asn1_context,
 	objects::{ASN1BitString, ASN1Context, ASN1ContextTag, ASN1Object, ASN1RawBitString, ASN1OID},
 	types::{ASN1Data, JsType},
-	utils::{check_nesting_depth, get_utc_date_time_from_asn1_milli, get_vec_from_js_unknown},
+	utils::{
+		check_nesting_depth, get_string_from_bmp_bytes, get_utc_date_time_from_asn1_milli,
+		get_vec_from_js_unknown, header_length,
+	},
 	ASN1NAPIError,
 };
 
@@ -153,6 +156,12 @@ impl ASN1Decoder {
 		&self.data
 	}
 
+	/// Get the contents of the element, after its header.
+	pub(crate) fn get_contents(&self) -> Result<&[u8]> {
+		let length = header_length(&self.data).map_err(ASN1NAPIError::NotDer)?;
+		Ok(&self.data[length..])
+	}
+
 	pub fn get_is_constructed(&self) -> bool {
 		self.is_constructed
 	}
@@ -232,7 +241,7 @@ impl ASN1Decoder {
 	pub fn into_string(&self) -> Result<String> {
 		Ok(match *self.get_tag() {
 			Tag::PRINTABLE_STRING => self.decode::<PrintableString>()?.as_str().into(),
-			Tag::BMP_STRING => self.decode::<BmpString>()?.as_str().into(),
+			Tag::BMP_STRING => get_string_from_bmp_bytes(self.get_contents()?)?,
 			Tag::GENERAL_STRING => self.decode::<GeneralString>()?.as_str().into(),
 			Tag::IA5_STRING => self.decode::<Ia5String>()?.as_str().into(),
 			Tag::VISIBLE_STRING => self.decode::<VisibleString>()?.as_str().into(),

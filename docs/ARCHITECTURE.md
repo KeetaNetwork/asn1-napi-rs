@@ -69,7 +69,7 @@ A JS primitive becomes an `ASN1Data` variant without a `type` field. A JS object
 
 ## Tag classification
 
-`ASN1Decoder::new` in `src/asn1.rs` reads the first BER byte and sets `Tag` and `JsType`. Each tag keeps its class. `From<Tag>` for `JsType` in `src/types.rs` maps the APPLICATION and PRIVATE classes, ENUMERATED, REAL, high tag numbers, and the string types other than PrintableString, IA5String, UTF8String and BMPString to `JsType::Unknown`. `ASN1Data::try_from` refuses `JsType::Unknown` with `UnsupportedType`, so no tag decodes to an empty object.
+`ASN1Decoder::new` in `src/asn1.rs` reads the first BER byte and sets `Tag` and `JsType`. Each tag keeps its class. `From<Tag>` for `JsType` in `src/types.rs` maps the APPLICATION and PRIVATE classes, ENUMERATED, REAL, high tag numbers, and the string types other than PrintableString, IA5String, UTF8String and BMPString to `JsType::Unknown`. `ASN1Data::try_from` refuses `JsType::Unknown` with `UnsupportedType`, so no tag decodes to an empty object. A BMPString holds UCS-2: it decodes from big-endian code units to `{ type: 'string', kind: 'bmp' }`, always with its kind because the encoder never picks BMPString for a plain string, and `src/der.rs` refuses an odd length or a surrogate code unit. Encoding `kind: 'bmp'` refuses characters outside the Basic Multilingual Plane.
 
 ```mermaid
 stateDiagram-v2
