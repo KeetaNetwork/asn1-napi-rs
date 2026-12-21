@@ -86,15 +86,12 @@ make do-bench       # compare the Rust and TypeScript implementations
 
 ### Release
 
-Releases are built by GitHub Actions. Tag the release with a `v`-prefixed
-[semantic version](https://semver.org) and create a GitHub release from it:
-
-```bash
-git tag -s -a "v1.x.x" -m ":bookmark: v1.x.x"
-git push --tags
-```
-
-Creating the release runs the CI workflow, which publishes the package.
+Releases are built by GitHub Actions. To release, change the version in
+`package.json`, `package-lock.json`, `Cargo.toml` and `Cargo.lock` to the new
+[semantic version](https://semver.org) and merge it to `main`. When that push
+passes the CI workflow and the version has no tag yet, the workflow packs the
+built modules, publishes the package to GitHub Packages, attests the tarball
+and creates the GitHub release tagged `releases/v<version>`.
 
 ## Related packages
 

@@ -21,8 +21,6 @@ on:
       - '**/*.gitignore'
       - .editorconfig
       - docs/**
-  release:
-    types: [created]
   pull_request:
     branches: [main]
 jobs:
@@ -397,26 +395,55 @@ jobs:
             ( (apt update && apt install -y make) || ( apk add make ) )
             ${{ matrix.settings.npmConfig }}
             make do-test-no-dep-build
-  publish:
-    name: Publish
-    if: github.event_name == 'release' && github.event.action == 'created'
+  check-version:
+    name: Check Version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      # A version is released once: its tag is releases/v<version>, or
+      # v<version> for releases cut by hand before this workflow
+      - name: Check whether this version is released
+        id: check
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version package.json)
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          refs=$(git ls-remote --tags origin "refs/tags/releases/v${version}" "refs/tags/v${version}")
+          if [ -n "$refs" ]; then
+            echo "v${version} is already tagged"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v${version} is not tagged yet"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+  publish:
+    name: Publish
     needs:
+      - check-version
       - test
+    if: needs.check-version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-${{ needs.check-version.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Setup NodeJS
-        if: matrix.settings.docker != true && matrix.settings.qemu != true
         uses: actions/setup-node@v4
         with:
           node-version: 24
           check-latest: true
-          cache: npm
-          architecture: ${{ matrix.settings.nodejsArch }}
       - name: Download artifacts (IndexJS)
         uses: actions/download-artifact@v4
         with:
@@ -449,12 +476,170 @@ jobs:
           path: .
       - name: Configure NPM Publish
         run: |
+          # The project .npmrc installs @keetanetwork from npmjs; releases go to GitHub Packages
           echo '@keetanetwork:registry=https://npm.pkg.github.com' > .npmrc
           echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' >> .npmrc
-          npm config set "@keetanetwork:registry=https://npm.pkg.github.com"
-          npm config set "@keetapay:registry=https://npm.pkg.github.com"
-          npm config set -- '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}'
+      - name: Pack
+        run: |
+          set -euo pipefail
+          npm pack
+          ls -l keetanetwork-asn1-napi-rs-*.tgz
+      # Publish and the release read this tarball
+      - name: Upload the packed tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: packed-tarball
+          path: keetanetwork-asn1-napi-rs-*.tgz
+          if-no-files-found: error
+          retention-days: 30
+      # Re-running a failed publish must not fail on a version that already
+      # landed: skip an identical digest, fail on a different one
       - name: Publish
-        run: make do-npm-publish
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tarballs=(keetanetwork-asn1-napi-rs-*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "Expected one packed tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          tarball="${tarballs[0]}"
+          package_json=$(tar -xOzf "$tarball" package/package.json)
+          specifier="$(jq -r .name <<< "$package_json")@$(jq -r .version <<< "$package_json")"
+          local_digest="sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
+          view_log=$(mktemp)
+          set +e
+          remote_digest=$(npm view "$specifier" dist.integrity 2>"$view_log")
+          view_status=$?
+          set -e
+          if [ "$view_status" -eq 0 ]; then
+            if [ "$local_digest" = "$remote_digest" ]; then
+              echo "$specifier is already on the registry with this digest"
+              exit 0
+            fi
+            echo "$specifier is on the registry with a different digest" >&2
+            exit 1
+          fi
+          if ! grep -q E404 "$view_log"; then
+            cat "$view_log" >&2
+            exit 1
+          fi
+          npm publish "$tarball"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  attest:
+    name: Attest build provenance
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the packed tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: packed-tarball
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: keetanetwork-asn1-napi-rs-*.tgz
+  # The release is cut from the published tarball, so its tag sits on the
+  # built commit and its SHA512 matches the registry
+  release:
+    name: Create GitHub Release
+    needs:
+      - check-version
+      - attest
+    runs-on: ubuntu-latest
+    concurrency:
+      group: create-release-${{ needs.check-version.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download the packed tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: packed-tarball
+      - name: Create GitHub Release
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tarballs=(keetanetwork-asn1-napi-rs-*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "Expected one packed tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          tarball="${tarballs[0]}"
+          package_json=$(tar -xOzf "$tarball" package/package.json)
+          name=$(jq -r .name <<< "$package_json")
+          version=$(jq -r .version <<< "$package_json")
+          tag="releases/v${version}"
+
+          # A re-run exits early when the release already exists, and an
+          # interrupted create leaves a draft, which is replaced
+          view_log=$(mktemp)
+          if release=$(gh release view "$tag" --json databaseId,isDraft 2>"$view_log"); then
+            if [ "$(jq -r .isDraft <<< "$release")" != true ]; then
+              echo "$tag is already released"
+              exit 0
+            fi
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/$(jq -r .databaseId <<< "$release")"
+          elif ! grep -q 'release not found' "$view_log"; then
+            cat "$view_log" >&2
+            exit 1
+          fi
+
+          # gh release create ignores --target when the tag already exists
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            tagged_commit=$(git rev-parse "refs/tags/${tag}^{commit}")
+            if [ "$tagged_commit" != "$GITHUB_SHA" ]; then
+              echo "$tag already points at ${tagged_commit}, not ${GITHUB_SHA}" >&2
+              exit 1
+            fi
+          fi
+
+          digest=$(openssl dgst -sha512 -r "$tarball" | awk '{ print toupper($1) }')
+
+          # Releases before this workflow are tagged v<version>
+          notes_args=(-f tag_name="$tag" -f target_commitish="$GITHUB_SHA")
+          if previous_tag=$(git describe --tags --abbrev=0 --match 'releases/v*' --match 'v[0-9]*' "${GITHUB_SHA}^" 2>/dev/null); then
+            notes_args+=(-f previous_tag_name="$previous_tag")
+          fi
+          generated=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" "${notes_args[@]}" --jq .body \
+            | sed -E "s@ in https://github\.com/${GITHUB_REPOSITORY}/pull/([0-9]+)\$@ in #\1@")
+
+          {
+            echo "This is asn1-napi-rs v${version} which has the following changes:"
+            echo
+            echo "$generated"
+            echo
+            echo 'It includes the following release artifacts:'
+            echo 'NPM Packages:'
+            echo '```'
+            echo "        ${name}@${version}          SHA512: ${digest}"
+            echo '```'
+          } > release-notes.md
+
+          # Only the highest version is latest, so a late run for an older
+          # version does not demote a newer release
+          highest_version=$(git tag -l 'releases/v*' 'v[0-9]*' | sed -E 's@^(releases/)?v@@' | { cat; echo "$version"; } | sort -V | tail -n 1)
+          latest=false
+          if [ "$highest_version" = "$version" ]; then
+            latest=true
+          fi
+
+          gh release create "$tag" "$tarball" \
+            --target "$GITHUB_SHA" \
+            --title "v${version}" \
+            --notes-file release-notes.md \
+            --latest="$latest"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
