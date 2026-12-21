@@ -221,6 +221,15 @@ pub(crate) fn get_string_from_bmp_bytes(data: &[u8]) -> Result<String> {
 	Ok(value)
 }
 
+/// Whether a JS string holds any UTF-16 surrogate code unit, paired or not.
+pub(crate) fn has_utf16_surrogate(data: JsUnknown) -> Result<bool> {
+	let units = JsString::from_unknown(data)?.into_utf16()?;
+	Ok(units
+		.as_slice()
+		.iter()
+		.any(|unit| (0xD800..=0xDFFF).contains(unit)))
+}
+
 /// Encode a string as BMPString contents (UCS-2, big-endian).
 pub(crate) fn get_bmp_bytes_from_string(data: &str) -> Option<Vec<u8>> {
 	let mut bytes = Vec::with_capacity(data.len() * 2);

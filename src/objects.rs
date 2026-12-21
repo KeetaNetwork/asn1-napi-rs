@@ -17,8 +17,8 @@ use crate::{
 	utils::{
 		check_utc_time_year, get_bmp_bytes_from_string, get_fixed_date_from_js,
 		get_oid_elements_from_string, get_string_from_js, get_string_from_oid_elements,
-		get_string_kind_from_tag, get_string_kind_tag, header_length, is_bmp_string, is_ia5_string,
-		is_printable_string,
+		get_string_kind_from_tag, get_string_kind_tag, has_utf16_surrogate, header_length,
+		is_bmp_string, is_ia5_string, is_printable_string,
 	},
 	ASN1Decoder, ASN1NAPIError,
 };
@@ -852,6 +852,18 @@ impl TryFrom<JsObject> for ASN1String {
 		if let Ok(ValueType::String) = kind.get_type() {
 			if let Ok(ValueType::String) = value.get_type() {
 				let kind = get_string_from_js(kind)?;
+
+				/*
+				 * Converting to UTF-8 replaces a lone surrogate with U+FFFD,
+				 * so read the UTF-16 units to refuse surrogates in a
+				 * BMPString, which the decoder refuses as well
+				 */
+				if kind == "bmp"
+					&& has_utf16_surrogate(obj.get_named_property(ASN1_OBJECT_VALUE_KEY)?)?
+				{
+					bail!(ASN1NAPIError::InvalidStringEncoding)
+				}
+
 				let value = get_string_from_js(value)?;
 
 				if kind == "printable" && !is_printable_string(&value) {

@@ -68,8 +68,10 @@ test('BMPString holds UCS-2 only', function() {
 		expect(() => lib.ASN1toJS(data), hex).toThrow(notDer)
 	}
 
-	// A character outside the Basic Multilingual Plane cannot be written
-	expect(() => encode({ type: 'string', value: '\u{1F600}', kind: 'bmp' })).toThrow(/Invalid string/)
+	// Neither a character outside the Basic Multilingual Plane nor a lone surrogate can be written
+	for (const value of ['\u{1F600}', '\ud800', 'a\udc00b']) {
+		expect(() => encode({ type: 'string', value, kind: 'bmp' }), JSON.stringify(value)).toThrow(/Invalid string/)
+	}
 })
 
 test('A BMPString name attribute decodes and re-encodes', function() {
