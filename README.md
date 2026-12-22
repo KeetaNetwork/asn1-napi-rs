@@ -100,7 +100,7 @@ Publishing to npmjs is a manual step after that. Download the tarball from the
 GitHub release, so both registries serve the same build, and run:
 
 ```bash
-npm publish ./keetanetwork-asn1-napi-rs-<version>.tgz --registry=https://registry.npmjs.org --access public
+npm publish ./keetanetwork-asn1-napi-rs-<version>.tgz --@keetanetwork:registry=https://registry.npmjs.org --access public
 ```
 
 ## Related packages
