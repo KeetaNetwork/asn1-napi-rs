@@ -2,23 +2,24 @@
 
 ## Abstract
 
-This page is the install, build, and first-use path for `@keetanetwork/asn1-napi-rs`. It records the Makefile targets from the repository Makefile. It also states the GitHub Packages gate.
+This page is the install, build, and first-use path for `@keetanetwork/asn1-napi-rs`. It records the Makefile targets from the repository Makefile. It also states where the package is published.
 
 ## Purpose
 
-Read this page when you clone the repository or when you install the published package. After reading you can authenticate to GitHub Packages, install dependencies, build the NAPI addon, lint, test, and run one encode and decode round-trip.
+Read this page when you clone the repository or when you install the published package. After reading you can install dependencies, build the NAPI addon, lint, test, and run one encode and decode round-trip.
 
 ## Install
 
-`package.json` `name` is `@keetanetwork/asn1-napi-rs`. `package.json` `publishConfig.registry` is `https://npm.pkg.github.com`. Root `.npmrc` installs `@keetanetwork` dev dependencies from npmjs; the CI publish job points the scope at GitHub Packages.
+`package.json` `name` is `@keetanetwork/asn1-napi-rs`. `package.json` `publishConfig.registry` is `https://npm.pkg.github.com`, and each release is then published to npmjs by hand. Root `.npmrc` installs `@keetanetwork` dev dependencies from npmjs; the CI publish job points the scope at GitHub Packages.
 
 ```bash
 npm install @keetanetwork/asn1-napi-rs
 ```
 
-Add a GitHub personal access token to your `~/.npmrc` file.
+Installing from npmjs needs no token. To install from GitHub Packages instead, add a GitHub personal access token to your `~/.npmrc` file.
 
 ```
+@keetanetwork:registry=https://npm.pkg.github.com
 //npm.pkg.github.com/:_authToken=YOUR_TOKEN
 ```
 

@@ -28,7 +28,8 @@ use it to encode blocks, votes and certificates.
   encoding, and refuses types it does not support.
 - **Big integers** as `bigint`, with `ASN1BigIntToBuffer` and
   `ASN1IntegerToBigInt` helpers.
-- **Prebuilt binaries** for Linux x64 (glibc and musl) and macOS arm64.
+- **Prebuilt binaries** for Linux x64 and arm64 (glibc and musl) and macOS
+  arm64.
 
 ## Installation
 
@@ -67,6 +68,8 @@ const value = ASN1toJS(ber);
 | --- | --- |
 | `x86_64-unknown-linux-gnu` | Linux x64 (glibc) |
 | `x86_64-unknown-linux-musl` | Linux x64 (musl, Alpine) |
+| `aarch64-unknown-linux-gnu` | Linux arm64 (glibc) |
+| `aarch64-unknown-linux-musl` | Linux arm64 (musl, Alpine) |
 | `aarch64-apple-darwin` | macOS on Apple silicon |
 
 The targets are listed under `napi.triples` in `package.json`.
@@ -92,6 +95,13 @@ Releases are built by GitHub Actions. To release, change the version in
 passes the CI workflow and the version has no tag yet, the workflow packs the
 built modules, publishes the package to GitHub Packages, attests the tarball
 and creates the GitHub release tagged `releases/v<version>`.
+
+Publishing to npmjs is a manual step after that. Download the tarball from the
+GitHub release, so both registries serve the same build, and run:
+
+```bash
+npm publish ./keetanetwork-asn1-napi-rs-<version>.tgz --@keetanetwork:registry=https://registry.npmjs.org --access public
+```
 
 ## Related packages
 

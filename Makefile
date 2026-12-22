@@ -67,9 +67,10 @@ do-lint: node_modules index.js index.d.ts
 do-bench: node_modules index.js index.d.ts asn1-napi-rs.node
 	npm run tsx -- benchmark/bench.ts
 
-# Create an npm package
+# Publish to GitHub Packages.  The scope is set here because the project
+# .npmrc points it at npmjs and wins over publishConfig.registry
 do-npm-publish:
-	npm publish
+	npm publish --@keetanetwork:registry=https://npm.pkg.github.com
 
 # Remove generated files
 clean:

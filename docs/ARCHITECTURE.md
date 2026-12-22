@@ -138,4 +138,4 @@ flowchart TB
 
 Inbound: a JS consumer or a Vitest test under `tests/` calls `JStoASN1` or `ASN1toJS`. `@keetanetwork/node` is the package this addon was built to serve. [Quickstart](QUICKSTART.md) holds the fenced first-use calls.
 
-Outbound: rasn `ber::encode` and `ber::decode` produce and consume BER. napi-rs emits `index.js`, `index.d.ts`, and the `.node` addon. The Makefile `index.js` rule appends `ASN1AnyJS`. GitHub Packages is the publish registry that [Quickstart](QUICKSTART.md) states as the install gate.
+Outbound: rasn `ber::encode` and `ber::decode` produce and consume BER. napi-rs emits `index.js`, `index.d.ts`, and the `.node` addon. The Makefile `index.js` rule appends `ASN1AnyJS`. CI publishes to GitHub Packages, and [Quickstart](QUICKSTART.md) covers installing from npmjs or GitHub Packages.
