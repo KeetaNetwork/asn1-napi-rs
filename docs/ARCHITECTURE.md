@@ -63,7 +63,7 @@ A JS primitive becomes an `ASN1Data` variant without a `type` field. A JS object
 
 ## Integer promotion
 
-`ASN1Data::try_from` from `JsUnknown` stores a JS number as `ASN1Data::Integer` and a JS BigInt as `ASN1Data::BigInt`. Decode through `ASN1toJS` does not return a JS number. `TryFrom<(Env, ASN1Data)>` for `JsValue` in `src/types.rs` promotes `ASN1Data::Integer` through `ASN1IntegerToBigInt`. `tests/integer.test.ts` requires `ASN1toJS(JStoASN1(v).toBER())` to equal `BigInt(v)`.
+`ASN1Data::try_from` from `JsUnknown` stores a JS number as `ASN1Data::Integer` and a JS BigInt as `ASN1Data::BigInt`. A JS number that is not whole, or does not fit in 64 bits, is refused instead of being rounded to another value. Decode through `ASN1toJS` does not return a JS number. `TryFrom<(Env, ASN1Data)>` for `JsValue` in `src/types.rs` promotes `ASN1Data::Integer` through `ASN1IntegerToBigInt`. `tests/integer.test.ts` requires `ASN1toJS(JStoASN1(v).toBER())` to equal `BigInt(v)`.
 
 `ASN1Decoder.intoInteger` stays on `i64`. That path is the typed decoder method. `ASN1toJS` is the path that must survive integers that do not fit a JS number.
 

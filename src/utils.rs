@@ -127,9 +127,18 @@ pub(crate) fn get_string_from_js(data: JsUnknown) -> Result<String> {
 	Ok(JsString::from_unknown(data)?.into_utf8()?.into_owned()?)
 }
 
-/// Get an i64 integer from a JsUnknown.
+/// Get an i64 integer from a JsUnknown. N-API drops the fraction, turns NaN
+/// and infinities into 0 and clamps larger values, so refuse those numbers.
 pub(crate) fn get_integer_from_js(data: JsUnknown) -> Result<i64> {
-	Ok(JsNumber::from_unknown(data)?.get_int64()?)
+	let value = JsNumber::from_unknown(data)?.get_double()?;
+
+	// Both bounds are exact as f64, unlike i64::MAX
+	const LIMIT: f64 = 9_223_372_036_854_775_808.0;
+	if value.fract() != 0.0 || !(-LIMIT..LIMIT).contains(&value) {
+		bail!(ASN1NAPIError::InvalidInteger)
+	}
+
+	Ok(value as i64)
 }
 
 /// Get an i128 integer from a JsUnknown.

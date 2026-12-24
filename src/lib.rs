@@ -59,6 +59,8 @@ enum ASN1NAPIError {
 	UknownContext,
 	#[error("The provided ASN1 data is malformed and cannot be decoded")]
 	MalformedData,
+	#[error("The provided number is not a whole number that fits in 64 bits")]
+	InvalidInteger,
 	#[error("Cannot decode bit string")]
 	InvalidBitString,
 	#[error("Invalid string for ASN.1 encoding")]
