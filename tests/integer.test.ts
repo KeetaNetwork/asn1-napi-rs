@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 
 import * as lib from '..'
 
-import { encode } from './helpers.js';
+import { encode, expectThrows } from './helpers.js';
 import { BigIntToBuffer } from '../utils/helpers'
 
 const TEST_INTEGERS = [0x00, 0x2a, 0x7f, 0x80, -0xffff]
@@ -72,6 +72,23 @@ test('ASN1 to Js number conversion from base64', function() {
 test('ASN1 to Js number conversion round trip', function() {
 	TEST_INTEGERS.forEach((v) => {
 		expect(lib.ASN1toJS(encode(v).toBER())).toStrictEqual(BigInt(v))
+	})
+})
+
+test('JS numbers that no 64-bit integer holds are refused', function() {
+	const notIntegers = [NaN, Infinity, -Infinity, 0.5, 1.9, -1.5, 2 ** 63, 1e20, -1e20]
+
+	notIntegers.forEach((v) => {
+		expectThrows(() => encode(v), { message: /not a whole number/ }, `${v}`)
+		expectThrows(() => encode([1, v]), { message: /not a whole number/ }, `[1, ${v}]`)
+	})
+})
+
+test('Whole JS numbers up to 64 bits are encoded', function() {
+	const integers = [-0, 1.0, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, 2 ** 62, -(2 ** 63)]
+
+	integers.forEach((v) => {
+		expect(lib.ASN1toJS(encode(v).toBER()), `${v}`).toStrictEqual(BigInt(v))
 	})
 })
 
